@@ -1,0 +1,794 @@
+/**
+ * FrameLedger 开源在线站点主渲染与路由引擎（Hash Router + 7 大业务视图 + 完整交互）
+ */
+(function () {
+  const S = window.FLStore;
+  const C = window.FLCharts;
+
+  const listState = { q: "", genre: "", channel: "", stage: "", studio_id: "", sort: "heat_desc", view: "grid", page: 1 };
+  const analyticsFilter = { genre: "", channel: "", stage: "" };
+  const scheduleFilter = { status: "", drama_id: "" };
+  let lastRenderCtx = null;
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function showFlash(msg, type = "success") {
+    const stack = document.getElementById("flashStack");
+    if (!stack) return;
+    const el = document.createElement("div");
+    el.className = `flash-item flash-${type}`;
+    el.innerHTML = `<span>${esc(msg)}</span><button type="button" class="flash-close" aria-label="关闭">&times;</button>`;
+    el.querySelector(".flash-close").addEventListener("click", () => el.remove());
+    stack.prepend(el);
+    setTimeout(() => el.remove(), 5000);
+  }
+
+  function stageBadgeClass(stage) {
+    if (stage === "红果热播") return "badge-accent";
+    if (stage === "开机拍摄") return "badge-warning";
+    if (stage === "已收官") return "badge-positive";
+    return "badge-neutral";
+  }
+
+  function splitCoverTitle(raw) {
+    const t = String(raw || "");
+    if (t.includes("：")) {
+      const idx = t.indexOf("：");
+      return [t.slice(0, Math.min(idx + 1, 9)), t.slice(idx + 1, idx + 10)];
+    }
+    if (t.length > 8) {
+      const half = Math.ceil(t.length / 2);
+      return [t.slice(0, half), t.slice(half, half + 9)];
+    }
+    return [t, ""];
+  }
+
+  function renderSlateSvg(drama, compact = false) {
+    const pal = S.COVER_PALETTES[drama.cover_palette] || S.COVER_PALETTES.cinnabar;
+    const [line1, line2] = splitCoverTitle(drama.title);
+    const patId = `sl-${drama.id}-${compact ? "s" : "l"}-${Math.floor(Math.random() * 9999)}`;
+    return `
+      <svg class="slate-poster-svg" viewBox="0 0 270 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${esc(drama.title)}">
+        <defs>
+          <pattern id="${patId}" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(-32)">
+            <rect width="12" height="24" fill="${pal.accent}" opacity="0.88" />
+            <rect x="12" width="12" height="24" fill="#F4F1EA" opacity="0.16" />
+          </pattern>
+        </defs>
+        <rect width="270" height="380" fill="${pal.bg}" />
+        <g stroke="${pal.grid}" stroke-width="1">
+          <line x1="0" y1="76" x2="270" y2="76" /><line x1="0" y1="152" x2="270" y2="152" />
+          <line x1="0" y1="228" x2="270" y2="228" /><line x1="0" y1="304" x2="270" y2="304" />
+          <line x1="90" y1="34" x2="90" y2="380" /><line x1="180" y1="34" x2="180" y2="380" />
+        </g>
+        <rect x="0" y="0" width="270" height="26" fill="url(#${patId})" />
+        <line x1="0" y1="26" x2="270" y2="26" stroke="#F4F1EA" stroke-opacity="0.24" stroke-width="1" />
+        <circle cx="206" cy="134" r="76" fill="none" stroke="${pal.accent}" stroke-opacity="0.34" stroke-width="1.2" />
+        <circle cx="206" cy="134" r="46" fill="${pal.accent}" fill-opacity="0.14" />
+        <path d="M22 50 L36 50 M22 50 L22 64 M248 50 L234 50 M248 50 L248 64 M22 356 L36 356 M22 356 L22 342 M248 356 L234 356 M248 356 L248 342"
+              stroke="#F4F1EA" stroke-opacity="0.38" stroke-width="1.4" fill="none" />
+        <text x="26" y="64" fill="${pal.sub}" font-family="Consolas, monospace" font-size="11.5" letter-spacing="1.4">${esc(drama.drama_code)}</text>
+        <text x="244" y="64" text-anchor="end" fill="#F4F1EA" fill-opacity="0.56" font-family="Consolas, monospace" font-size="10.5">9:16 · ${drama.episodes}EP</text>
+        <rect x="26" y="184" width="3.5" height="92" rx="1.75" fill="${pal.accent}" />
+        <text x="40" y="212" fill="#FBF9F5" font-family="Noto Serif SC, Songti SC, serif" font-size="${compact ? 22 : 23}" font-weight="700">${esc(line1)}</text>
+        ${line2 ? `<text x="40" y="246" fill="${pal.sub}" font-family="Noto Serif SC, Songti SC, serif" font-size="${compact ? 19 : 20}" font-weight="600">${esc(line2)}</text>` : ""}
+        <text x="40" y="286" fill="#F4F1EA" fill-opacity="0.72" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12">${esc(drama.genre)} · ${esc(drama.channel)}</text>
+        <rect x="26" y="316" width="84" height="24" rx="12" fill="${pal.accent}" fill-opacity="0.22" stroke="${pal.accent}" stroke-opacity="0.72" stroke-width="1" />
+        <text x="68" y="332" text-anchor="middle" fill="#FBF9F5" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="11.5">${esc(drama.stage)}</text>
+        <text x="244" y="332" text-anchor="end" fill="${drama.hongguo_heat > 0 ? pal.sub : "#F4F1EA"}" fill-opacity="${drama.hongguo_heat > 0 ? "1" : "0.52"}" font-family="Consolas, monospace" font-size="${drama.hongguo_heat > 0 ? 12 : 11}" font-weight="${drama.hongguo_heat > 0 ? 600 : 400}">${drama.hongguo_heat > 0 ? `热度 ${drama.hongguo_heat}W` : "制作筹备期"}</text>
+      </svg>`;
+  }
+
+  function renderDramaCard(d) {
+    return `
+      <a class="drama-card" href="#/dramas/${d.id}">
+        <div class="drama-thumb">${renderSlateSvg(d, true)}</div>
+        <div class="drama-card-body">
+          <div class="drama-card-top">
+            <span class="drama-code">${esc(d.drama_code)}</span>
+            <span class="badge ${stageBadgeClass(d.stage)}"><span class="badge-dot"></span>${esc(d.stage)}</span>
+          </div>
+          <h3 class="drama-card-title" title="${esc(d.title)}">${esc(d.title)}</h3>
+          <div class="drama-card-sub">${esc(d.genre)} · ${esc(d.channel)} · ${d.episodes}集 · ${esc(d.studio_name)}</div>
+          <div class="drama-card-stats">
+            <div><span class="mini-metric-label">预算/实支</span><span class="mini-metric-val ${d.is_over_budget ? "text-accent" : ""}">${d.budget_planned.toFixed(0)}/${d.actual_cost.toFixed(0)}万</span></div>
+            <div><span class="mini-metric-label">红果热度</span><span class="mini-metric-val">${d.hongguo_heat ? d.hongguo_heat + "W" : "待上线"}</span></div>
+            <div><span class="mini-metric-label">净 ROI</span><span class="mini-metric-val ${d.net_roi >= 2.5 ? "text-positive" : ""}">${d.net_roi ? d.net_roi.toFixed(2) + "x" : "--"}</span></div>
+          </div>
+        </div>
+      </a>`;
+  }
+
+  function updateNavHighlight(activeKey) {
+    const nav = document.getElementById("mainNav");
+    const indicator = document.getElementById("navIndicator");
+    if (!nav || !indicator) return;
+    const links = Array.from(nav.querySelectorAll(".nav-link"));
+    links.forEach((el) => el.classList.toggle("is-active", el.dataset.nav === activeKey));
+    const active = nav.querySelector(".nav-link.is-active") || links[0];
+    if (active) {
+      indicator.style.width = `${active.offsetWidth}px`;
+      indicator.style.transform = `translateX(${active.offsetLeft - 4}px)`;
+      indicator.style.opacity = "1";
+    }
+  }
+
+  function bindNavHoverOnce() {
+    const nav = document.getElementById("mainNav");
+    const indicator = document.getElementById("navIndicator");
+    if (!nav || !indicator || nav.dataset.bound) return;
+    nav.dataset.bound = "1";
+    const links = Array.from(nav.querySelectorAll(".nav-link"));
+    links.forEach((link) => {
+      link.addEventListener("mouseenter", () => {
+        nav.classList.add("has-hover");
+        links.forEach((el) => el.classList.remove("is-hovered"));
+        link.classList.add("is-hovered");
+        indicator.style.width = `${link.offsetWidth}px`;
+        indicator.style.transform = `translateX(${link.offsetLeft - 4}px)`;
+      });
+    });
+    nav.addEventListener("mouseleave", () => {
+      nav.classList.remove("has-hover");
+      links.forEach((el) => el.classList.remove("is-hovered"));
+      const active = nav.querySelector(".nav-link.is-active");
+      if (active) {
+        indicator.style.width = `${active.offsetWidth}px`;
+        indicator.style.transform = `translateX(${active.offsetLeft - 4}px)`;
+      }
+    });
+  }
+
+  function renderHome(root) {
+    C.disposeAll();
+    updateNavHighlight("home");
+    const { kpis: k, featured_drama: feat, scrub_series: scrub, spotlight } = S.getHomeSummary();
+    const maxH = scrub.length ? Math.max(...scrub.map((x) => x.hongguo_heat)) : 1;
+    const minH = scrub.length ? Math.min(...scrub.map((x) => x.hongguo_heat)) : 0;
+    const floorH = minH * 0.72;
+    const spanH = Math.max(1, maxH - floorH);
+
+    root.innerHTML = `
+      <section class="hero-editorial">
+        <div class="reveal-once">
+          <div class="hero-kicker"><span class="hero-kicker-dot"></span><span>红果微短剧工业化制片台账 · 开源在线交互版</span></div>
+          <h1 class="hero-headline">把每一部红果微短剧的通告、成本与分账装进同一本场记台账</h1>
+          <p class="hero-lead">面向红果免费短剧爆发与广电分类分层审核精品化转型期，打通立项编号建档、7 至 12 天紧凑开机通告、六大科目预算红线核算，以及红果热度与净 ROI 多维复盘。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#/dramas/new">立项新短剧</a>
+            <a class="btn btn-secondary" href="#/analytics">进入五图数据洞察</a>
+            <a class="btn btn-ghost" href="#/dramas">检索全部 ${k.total_dramas} 部片单</a>
+          </div>
+          <div class="kpi-ledger">
+            <div class="kpi-cell"><div class="kpi-label">在库微短剧</div><div class="kpi-value">${k.total_dramas}</div><div class="kpi-sub">在制/热播 ${k.active_count} · 拍摄中 ${k.shooting_count}</div></div>
+            <div class="kpi-cell"><div class="kpi-label">预算执行率</div><div class="kpi-value ${k.over_budget_count > 0 ? "is-accent" : ""}">${k.exec_rate.toFixed(1)}%</div><div class="kpi-sub">实支 ${k.total_actual.toFixed(1)} 万 · 超支 ${k.over_budget_count} 部</div></div>
+            <div class="kpi-cell"><div class="kpi-label">红果峰值热度</div><div class="kpi-value">${k.peak_heat.toLocaleString()}W</div><div class="kpi-sub">上线均值 ${k.avg_heat.toLocaleString()} 万</div></div>
+            <div class="kpi-cell"><div class="kpi-label">综合净 ROI</div><div class="kpi-value">${k.avg_roi.toFixed(2)}x</div><div class="kpi-sub">累计分账 ${k.total_revenue.toFixed(1)} 万元</div></div>
+          </div>
+        </div>
+        ${feat ? `
+          <div class="featured-slate-wrap reveal-once reveal-delay-1">
+            <a class="featured-slate-card" href="#/dramas/${feat.id}">
+              ${renderSlateSvg(feat)}
+              <div class="featured-slate-footer">
+                <div class="featured-slate-meta"><span>当期头牌热剧 · ${esc(feat.studio_name)}</span><span class="mono text-accent">查看档案</span></div>
+                <div class="featured-slate-metrics">
+                  <div><span class="mini-metric-label">核定 / 实支</span><span class="mini-metric-val">${feat.budget_planned.toFixed(0)}/${feat.actual_cost.toFixed(0)}万</span></div>
+                  <div><span class="mini-metric-label">累计分账</span><span class="mini-metric-val text-positive">${feat.revenue_actual.toFixed(1)}万</span></div>
+                  <div><span class="mini-metric-label">净 ROI</span><span class="mini-metric-val text-accent">${feat.net_roi.toFixed(2)}x</span></div>
+                </div>
+              </div>
+            </a>
+          </div>` : ""}
+      </section>
+
+      ${scrub.length ? `
+      <section class="scrub-section">
+        <div class="scrub-card">
+          <div class="scrub-header">
+            <div>
+              <h2 class="scrub-readout-title" id="scrubTitle">${esc(scrub[0].title)}</h2>
+              <div class="scrub-readout-sub" id="scrubSub">${esc(scrub[0].drama_code)} · ${esc(scrub[0].genre)} · 实支 ${scrub[0].actual_cost} 万 / 预算 ${scrub[0].budget_planned} 万</div>
+            </div>
+            <div class="scrub-readout-nums">
+              <div><span class="mini-metric-label">红果峰值热度</span><span class="scrub-big-num" id="scrubHeat">${scrub[0].hongguo_heat} 万</span></div>
+              <div><span class="mini-metric-label">累计分账</span><span class="mini-metric-val" style="font-size:20px;" id="scrubRev">${scrub[0].revenue_actual} 万</span></div>
+              <div><span class="mini-metric-label">净 ROI</span><span class="mini-metric-val text-positive" style="font-size:20px;" id="scrubRoi">${scrub[0].net_roi}x</span></div>
+            </div>
+          </div>
+          <div class="scrub-bars" id="scrubBars">
+            ${scrub.map((item, idx) => {
+              const pct = Math.min(100, Math.round(24 + ((item.hongguo_heat - floorH) / spanH) * 76));
+              return `<a class="scrub-bar-item ${idx === 0 ? "is-active" : ""}" href="#/dramas/${item.id}" data-idx="${idx}">
+                <span class="scrub-bar-fill" style="height:${pct}%;"></span>
+                <span class="scrub-bar-code">${esc(item.drama_code.slice(-2))}</span>
+              </a>`;
+            }).join("")}
+          </div>
+        </div>
+      </section>` : ""}
+
+      <section class="section-block">
+        <div class="section-head">
+          <h2 class="section-title">在制推进与红果热播精选</h2>
+          <a class="btn btn-secondary btn-sm" href="#/dramas">打开完整片单台账</a>
+        </div>
+        <div class="drama-grid">${spotlight.map(renderDramaCard).join("")}</div>
+      </section>`;
+
+    const barWrap = document.getElementById("scrubBars");
+    if (barWrap) {
+      const items = Array.from(barWrap.querySelectorAll(".scrub-bar-item"));
+      items.forEach((el) => {
+        el.addEventListener("mouseenter", () => {
+          barWrap.classList.add("is-scrubbing");
+          items.forEach((x) => x.classList.remove("is-active"));
+          el.classList.add("is-active");
+          const d = scrub[Number(el.dataset.idx)];
+          document.getElementById("scrubTitle").textContent = d.title;
+          document.getElementById("scrubSub").textContent = `${d.drama_code} · ${d.genre} · 实支 ${d.actual_cost} 万 / 预算 ${d.budget_planned} 万`;
+          document.getElementById("scrubHeat").textContent = `${d.hongguo_heat} 万`;
+          document.getElementById("scrubRev").textContent = `${d.revenue_actual} 万`;
+          document.getElementById("scrubRoi").textContent = `${d.net_roi}x`;
+        });
+      });
+      barWrap.addEventListener("mouseleave", () => barWrap.classList.remove("is-scrubbing"));
+    }
+  }
+
+  function renderDramas(root) {
+    C.disposeAll();
+    updateNavHighlight("dramas");
+    const allMatched = S.listDramas(listState);
+    const perPage = 9;
+    const pages = Math.max(1, Math.ceil(allMatched.length / perPage));
+    if (listState.page > pages) listState.page = 1;
+    const pageItems = allMatched.slice((listState.page - 1) * perPage, listState.page * perPage);
+    const studios = S.listStudios();
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">红果短剧片单库</h1>
+          <p class="page-desc">共检索到 <strong class="mono">${allMatched.length}</strong> 部短剧档案，支持多条件组合筛选、画册/台账双视图切换与 CSV 导出。</p>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">导出当前 CSV</button>
+          <a class="btn btn-primary btn-sm" href="#/dramas/new">立项新短剧</a>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <input class="input filter-search" type="search" id="fQ" value="${esc(listState.q)}" placeholder="检索剧名、编号或厂牌…" />
+        <select class="select" id="fGenre"><option value="">全部题材</option>${S.GENRES.map((g) => `<option value="${g}" ${listState.genre === g ? "selected" : ""}>${g}</option>`).join("")}</select>
+        <select class="select" id="fChannel"><option value="">全部频向</option>${S.CHANNELS.map((c) => `<option value="${c}" ${listState.channel === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+        <select class="select" id="fStage"><option value="">全部阶段</option>${S.STAGES.map((s) => `<option value="${s}" ${listState.stage === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+        <select class="select" id="fStudio"><option value="">全部承制厂牌</option>${studios.map((st) => `<option value="${st.id}" ${String(listState.studio_id) === String(st.id) ? "selected" : ""}>${esc(st.name)}</option>`).join("")}</select>
+        <select class="select" id="fSort">
+          <option value="heat_desc" ${listState.sort === "heat_desc" ? "selected" : ""}>按红果热度降序</option>
+          <option value="roi_desc" ${listState.sort === "roi_desc" ? "selected" : ""}>按净 ROI 降序</option>
+          <option value="budget_desc" ${listState.sort === "budget_desc" ? "selected" : ""}>按核定预算降序</option>
+          <option value="overrun_desc" ${listState.sort === "overrun_desc" ? "selected" : ""}>按超支率降序</option>
+          <option value="date_desc" ${listState.sort === "date_desc" ? "selected" : ""}>按开机时间最新</option>
+          <option value="code_asc" ${listState.sort === "code_asc" ? "selected" : ""}>按编号升序</option>
+        </select>
+        <button type="button" class="btn btn-ghost btn-sm" id="fReset">重置</button>
+        <div style="margin-left:auto;display:flex;gap:6px;">
+          <button type="button" class="btn btn-sm ${listState.view === "grid" ? "btn-secondary" : "btn-ghost"}" id="vGrid">画册视图</button>
+          <button type="button" class="btn btn-sm ${listState.view === "table" ? "btn-secondary" : "btn-ghost"}" id="vTable">台账表视图</button>
+        </div>
+      </div>
+
+      ${!pageItems.length ? `<div class="panel" style="text-align:center;padding:52px 24px;"><h2 class="serif">未检索到符合条件的短剧</h2><p class="text-muted">可重置筛选条件或立项录入新剧。</p></div>` :
+        listState.view === "table" ? `
+        <div class="ledger-table-wrap"><table class="ledger-table">
+          <thead><tr><th>编号</th><th>短剧名称</th><th>题材 / 频向</th><th>承制厂牌</th><th>阶段</th><th class="num-right">预算(万)</th><th class="num-right">实支(万)</th><th class="num-right">偏差率</th><th class="num-right">红果热度</th><th class="num-right">净 ROI</th><th style="text-align:right;white-space:nowrap;">操作</th></tr></thead>
+          <tbody>${pageItems.map((d) => `
+            <tr>
+              <td class="mono text-muted">${esc(d.drama_code)}</td>
+              <td><a href="#/dramas/${d.id}" style="font-weight:600;">${esc(d.title)}</a></td>
+              <td>${esc(d.genre)} · ${esc(d.channel)}</td>
+              <td>${esc(d.studio_name)}</td>
+              <td><span class="badge ${stageBadgeClass(d.stage)}"><span class="badge-dot"></span>${esc(d.stage)}</span></td>
+              <td class="num-right">${d.budget_planned.toFixed(1)}</td>
+              <td class="num-right">${d.actual_cost.toFixed(1)}</td>
+              <td class="num-right ${d.overrun_rate > 0 ? "text-accent" : "text-positive"}">${d.overrun_rate > 0 ? "+" : ""}${d.overrun_rate.toFixed(1)}%</td>
+              <td class="num-right">${d.hongguo_heat ? d.hongguo_heat + "W" : "--"}</td>
+              <td class="num-right">${d.net_roi ? d.net_roi.toFixed(2) + "x" : "--"}</td>
+              <td style="text-align:right;white-space:nowrap;"><a class="btn btn-ghost btn-sm" href="#/dramas/${d.id}">档案</a><a class="btn btn-ghost btn-sm" href="#/dramas/${d.id}/edit">编辑</a></td>
+            </tr>`).join("")}</tbody>
+        </table></div>` : `<div class="drama-grid">${pageItems.map(renderDramaCard).join("")}</div>`}
+
+      ${pages > 1 ? `<nav class="pagination">${Array.from({ length: pages }, (_, i) => i + 1).map((p) => `<button type="button" class="page-pill ${p === listState.page ? "is-active" : ""}" data-page="${p}">${p}</button>`).join("")}</nav>` : ""}`;
+
+    const sync = () => {
+      listState.q = document.getElementById("fQ").value;
+      listState.genre = document.getElementById("fGenre").value;
+      listState.channel = document.getElementById("fChannel").value;
+      listState.stage = document.getElementById("fStage").value;
+      listState.studio_id = document.getElementById("fStudio").value;
+      listState.sort = document.getElementById("fSort").value;
+      listState.page = 1;
+      renderDramas(root);
+    };
+    ["fGenre", "fChannel", "fStage", "fStudio", "fSort"].forEach((id) => document.getElementById(id).addEventListener("change", sync));
+    document.getElementById("fQ").addEventListener("keydown", (e) => { if (e.key === "Enter") sync(); });
+    document.getElementById("fQ").addEventListener("search", sync);
+    document.getElementById("fReset").addEventListener("click", () => { Object.assign(listState, { q: "", genre: "", channel: "", stage: "", studio_id: "", sort: "heat_desc", page: 1 }); renderDramas(root); });
+    document.getElementById("vGrid").addEventListener("click", () => { listState.view = "grid"; renderDramas(root); });
+    document.getElementById("vTable").addEventListener("click", () => { listState.view = "table"; renderDramas(root); });
+    document.getElementById("exportCsvBtn").addEventListener("click", () => { S.exportCsv(allMatched); showFlash(`已导出 ${allMatched.length} 部短剧 CSV`); });
+    root.querySelectorAll("[data-page]").forEach((btn) => btn.addEventListener("click", () => { listState.page = Number(btn.dataset.page); renderDramas(root); }));
+  }
+
+  function renderDramaDetail(root, id) {
+    updateNavHighlight("dramas");
+    const d = S.getDrama(id);
+    if (!d) {
+      root.innerHTML = `<section class="panel" style="text-align:center;padding:48px;"><h2>未找到该短剧档案</h2><a class="btn btn-primary" href="#/dramas">返回片单库</a></section>`;
+      return;
+    }
+    const nextDay = d.schedules.reduce((m, s) => Math.max(m, s.shoot_day), 0) + 1;
+    const barW = Math.min(100, d.budget_utilization);
+
+    root.innerHTML = `
+      <div style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+        <a class="btn btn-ghost btn-sm" href="#/dramas">返回短剧片单库</a>
+        <div style="display:flex;gap:10px;">
+          <a class="btn btn-secondary btn-sm" href="#/dramas/${d.id}/edit">编辑剧目档案</a>
+          <button type="button" class="btn btn-danger-outline btn-sm" id="deleteDramaBtn">删除剧目</button>
+        </div>
+      </div>
+
+      <section class="detail-hero">
+        <div style="border-radius:12px;overflow:hidden;border:1px solid var(--border-strong);box-shadow:var(--shadow-poster);">${renderSlateSvg(d)}</div>
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+            <span class="mono text-muted">${esc(d.drama_code)}</span>
+            <span class="badge ${stageBadgeClass(d.stage)}"><span class="badge-dot"></span>${esc(d.stage)}</span>
+            <span class="badge badge-neutral">${esc(d.genre)} · ${esc(d.channel)} · ${d.episodes} 集</span>
+          </div>
+          <h1 class="page-title" style="margin-bottom:10px;">${esc(d.title)}</h1>
+          <p class="page-desc" style="margin-top:0;margin-bottom:20px;">${esc(d.logline || "暂未录入剧情看点简介。")}</p>
+
+          <div class="kpi-ledger" style="margin-bottom:20px;">
+            <div class="kpi-cell"><div class="kpi-label">核定预算 / 累计实支</div><div class="kpi-value ${d.is_over_budget ? "is-accent" : ""}">${d.actual_cost.toFixed(1)} <span style="font-size:14px;color:var(--text-muted);">/ ${d.budget_planned.toFixed(1)}万</span></div><div class="kpi-sub">${d.is_over_budget ? `<span class="text-accent">已超支 +${d.overrun_rate.toFixed(1)}%</span>` : `<span class="text-positive">预算可控（执行 ${d.budget_utilization.toFixed(1)}%）</span>`}</div></div>
+            <div class="kpi-cell"><div class="kpi-label">红果峰值热度</div><div class="kpi-value">${d.hongguo_heat ? d.hongguo_heat.toLocaleString() + "W" : "--"}</div><div class="kpi-sub">追剧收藏 ${d.favorites_count} 万</div></div>
+            <div class="kpi-cell"><div class="kpi-label">累计分账 / 净 ROI</div><div class="kpi-value text-positive">${d.net_roi ? d.net_roi.toFixed(2) + "x" : "--"}</div><div class="kpi-sub">分账 ${d.revenue_actual.toFixed(1)} 万 · 净利 ${d.net_profit >= 0 ? "+" : ""}${d.net_profit.toFixed(1)} 万</div></div>
+            <div class="kpi-cell"><div class="kpi-label">承制厂牌与档期</div><div class="kpi-value" style="font-size:16px;font-family:var(--font-sans);">${esc(d.studio_name)}</div><div class="kpi-sub mono" style="white-space:nowrap;">开机 ${esc(d.start_date)}</div><div class="kpi-sub mono" style="margin-top:2px;white-space:nowrap;">上线 ${esc(d.release_date || "待定")}</div></div>
+          </div>
+
+          <div class="panel" style="padding:18px 20px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+              <span style="font-weight:600;font-size:13.5px;">单剧六大科目预算执行对比（万元）</span>
+              <span class="mono text-muted" style="font-size:12px;">执行率 ${d.budget_utilization.toFixed(1)}% · 通告杀青 ${d.schedule_completed}/${d.schedule_total}</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill ${d.is_over_budget ? "is-over" : ""}" style="width:${barW}%;"></div></div>
+            <div id="dramaCostMiniChart" class="chart-box-mini" style="margin-top:12px;"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="two-col-grid">
+        <section class="panel">
+          <div class="panel-header"><h2 class="panel-title">分日拍摄通告（${d.schedule_total} 条）</h2><span class="panel-meta">杀青进度 ${d.schedule_progress.toFixed(1)}%</span></div>
+          <form class="inline-add-form" id="addScheduleForm">
+            <input class="input mono" type="number" name="shoot_day" min="1" max="60" value="${nextDay}" placeholder="日序" required />
+            <input class="input mono" type="date" name="shoot_date" value="${todayIso()}" required />
+            <input class="input" type="text" name="scene_range" placeholder="场次如 71-82场" required />
+            <input class="input" type="text" name="location" placeholder="主要取景地" required />
+            <input class="input" type="text" name="lead_crew" placeholder="现场统筹" required />
+            <button class="btn btn-primary btn-sm" type="submit">新增通告</button>
+          </form>
+          ${d.schedules.length ? `<div class="ledger-table-wrap"><table class="ledger-table">
+            <thead><tr><th>日序</th><th>日期 / 场次</th><th>取景地 / 统筹</th><th>状态切换</th><th></th></tr></thead>
+            <tbody>${d.schedules.map((s) => `
+              <tr>
+                <td class="mono">D${String(s.shoot_day).padStart(2, "0")}</td>
+                <td style="white-space:nowrap;"><div class="mono" style="font-size:12.5px;">${esc(s.shoot_date)}</div><div class="text-muted" style="font-size:12px;">${esc(s.scene_range)}</div></td>
+                <td><div>${esc(s.location)}</div><div class="text-muted" style="font-size:12px;">${esc(s.lead_crew)}</div></td>
+                <td><select class="select" data-sch-status="${s.id}" style="padding:4px 8px;font-size:12px;">${S.SCHEDULE_STATUSES.map((st) => `<option value="${st}" ${s.status === st ? "selected" : ""}>${st}</option>`).join("")}</select></td>
+                <td><button type="button" class="btn btn-ghost btn-sm text-accent" data-del-sch="${s.id}">删</button></td>
+              </tr>`).join("")}</tbody>
+          </table></div>` : `<p class="text-muted">尚无拍摄通告。</p>`}
+        </section>
+
+        <section class="panel">
+          <div class="panel-header"><h2 class="panel-title">制作成本流水（${d.budget_entries.length} 笔）</h2><span class="panel-meta">入账后自动重算全站数据看板</span></div>
+          <form class="inline-add-form" id="addBudgetForm">
+            <select class="select" name="category">${S.BUDGET_CATEGORIES.map((c) => `<option value="${c}">${c}</option>`).join("")}</select>
+            <input class="input mono" type="number" step="0.01" min="0" name="planned_amount" placeholder="科目预算(万)" value="0" />
+            <input class="input mono" type="number" step="0.01" min="0.01" name="actual_amount" placeholder="实支金额(万)" required />
+            <input class="input mono" type="date" name="spent_date" value="${todayIso()}" required />
+            <input class="input" type="text" name="handler" placeholder="经办人" required />
+            <button class="btn btn-primary btn-sm" type="submit">入账成本</button>
+          </form>
+          ${d.budget_entries.length ? `<div class="ledger-table-wrap"><table class="ledger-table">
+            <thead><tr><th>科目 / 凭证</th><th class="num-right">预算(万)</th><th class="num-right">实支(万)</th><th>日期 / 经办</th><th></th></tr></thead>
+            <tbody>${d.budget_entries.map((b) => `
+              <tr>
+                <td><div style="font-weight:600;">${esc(b.category)}</div><div class="text-muted" style="font-size:12px;">${esc(b.voucher_note)}</div></td>
+                <td class="num-right">${Number(b.planned_amount).toFixed(2)}</td>
+                <td class="num-right ${b.actual_amount > b.planned_amount && b.planned_amount > 0 ? "text-accent" : ""}">${Number(b.actual_amount).toFixed(2)}</td>
+                <td style="white-space:nowrap;"><div class="mono" style="font-size:12px;">${esc(b.spent_date)}</div><div class="text-muted" style="font-size:12px;">${esc(b.handler)}</div></td>
+                <td><button type="button" class="btn btn-ghost btn-sm text-accent" data-del-bud="${b.id}">删</button></td>
+              </tr>`).join("")}</tbody>
+          </table></div>` : `<p class="text-muted">尚无成本流水。</p>`}
+        </section>
+      </div>`;
+
+    const bd = S.getDramaCostBreakdown(d);
+    C.renderMiniCost("dramaCostMiniChart", bd);
+    lastRenderCtx = { type: "detail", dramaId: d.id };
+
+    document.getElementById("deleteDramaBtn").addEventListener("click", () => {
+      if (!confirm(`确认删除短剧《${d.title}》及其所有关联通告与成本流水？`)) return;
+      S.deleteDrama(d.id);
+      showFlash(`已删除短剧《${d.title}》`);
+      window.location.hash = "#/dramas";
+    });
+    document.getElementById("addScheduleForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      try {
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        S.createSchedule(d.id, fd);
+        showFlash(`已登记 Day ${fd.shoot_day} 拍摄通告`);
+        renderDramaDetail(root, d.id);
+      } catch (err) { showFlash(err.message, "error"); }
+    });
+    document.getElementById("addBudgetForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      try {
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        S.createBudgetEntry(d.id, fd);
+        showFlash(`已入账「${fd.category}」实支 ${Number(fd.actual_amount).toFixed(2)} 万元，已同步重算看板`);
+        renderDramaDetail(root, d.id);
+      } catch (err) { showFlash(err.message, "error"); }
+    });
+    root.querySelectorAll("[data-sch-status]").forEach((sel) => sel.addEventListener("change", () => {
+      S.updateScheduleStatus(sel.dataset.schStatus, sel.value);
+      showFlash(`已更新通告状态为「${sel.value}」`);
+      renderDramaDetail(root, d.id);
+    }));
+    root.querySelectorAll("[data-del-sch]").forEach((btn) => btn.addEventListener("click", () => {
+      S.deleteSchedule(btn.dataset.delSch);
+      showFlash("已删除拍摄通告");
+      renderDramaDetail(root, d.id);
+    }));
+    root.querySelectorAll("[data-del-bud]").forEach((btn) => btn.addEventListener("click", () => {
+      S.deleteBudgetEntry(btn.dataset.delBud);
+      showFlash("已撤销该笔成本流水");
+      renderDramaDetail(root, d.id);
+    }));
+  }
+
+  function renderDramaForm(root, editingId = null) {
+    C.disposeAll();
+    updateNavHighlight("dramas");
+    const studios = S.listStudios();
+    const editing = editingId ? S.getDrama(editingId) : null;
+    const init = editing || {
+      drama_code: `HG-2026-${String(S.getAllDramas().length + 1).padStart(2, "0")}`,
+      title: "", genre: "甜宠", channel: "女频", episodes: 80, stage: "筹备立项",
+      start_date: todayIso(), release_date: "", budget_planned: 55.0,
+      hongguo_heat: 0, favorites_count: 0, revenue_actual: 0,
+      studio_id: studios[0]?.id || 1, logline: "", cover_palette: "cinnabar",
+    };
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">${editing ? `编辑短剧档案：${esc(editing.title)}` : "立项新建红果微短剧"}</h1>
+          <p class="page-desc">录入或调整剧目基础档案与红果分账指标；右侧将同步预览 9:16 竖屏打板封面，保存后即时写入本地库。</p>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="${editing ? `#/dramas/${editing.id}` : "#/dramas"}">返回上一页</a>
+      </div>
+      <div class="form-workbench">
+        <form id="dramaEditorForm" class="panel">
+          <div class="form-grid">
+            <div class="form-field"><label class="form-label">剧目编号（唯一） *</label><input class="input mono" name="drama_code" value="${esc(init.drama_code)}" required /></div>
+            <div class="form-field"><label class="form-label">短剧名称 *</label><input class="input" name="title" value="${esc(init.title)}" placeholder="请输入红果微短剧名称" required /></div>
+            <div class="form-field"><label class="form-label">题材赛道 *</label><select class="select" name="genre">${S.GENRES.map((g) => `<option value="${g}" ${init.genre === g ? "selected" : ""}>${g}</option>`).join("")}</select></div>
+            <div class="form-field"><label class="form-label">受众频向 *</label><select class="select" name="channel">${S.CHANNELS.map((c) => `<option value="${c}" ${init.channel === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+            <div class="form-field"><label class="form-label">承制厂牌 *</label><select class="select" name="studio_id">${studios.map((st) => `<option value="${st.id}" ${Number(init.studio_id) === st.id ? "selected" : ""}>${esc(st.name)}（${st.tier}级）</option>`).join("")}</select></div>
+            <div class="form-field"><label class="form-label">当前制片阶段 *</label><select class="select" name="stage">${S.STAGES.map((st) => `<option value="${st}" ${init.stage === st ? "selected" : ""}>${st}</option>`).join("")}</select></div>
+            <div class="form-field"><label class="form-label">总集数（10~200 集） *</label><input class="input mono" type="number" min="10" max="200" name="episodes" value="${init.episodes}" required /></div>
+            <div class="form-field"><label class="form-label">核定总预算（万元） *</label><input class="input mono" type="number" step="0.01" min="1" name="budget_planned" value="${init.budget_planned}" required /></div>
+            <div class="form-field"><label class="form-label">开机日期 *</label><input class="input mono" type="date" name="start_date" value="${esc(init.start_date)}" required /></div>
+            <div class="form-field"><label class="form-label">红果上线日期</label><input class="input mono" type="date" name="release_date" value="${esc(init.release_date || "")}" /></div>
+            <div class="form-field"><label class="form-label">红果峰值热度（万）</label><input class="input mono" type="number" min="0" name="hongguo_heat" value="${init.hongguo_heat}" /></div>
+            <div class="form-field"><label class="form-label">追剧收藏数（万）</label><input class="input mono" type="number" min="0" name="favorites_count" value="${init.favorites_count}" /></div>
+            <div class="form-field"><label class="form-label">累计分账收入（万元）</label><input class="input mono" type="number" step="0.01" min="0" name="revenue_actual" value="${init.revenue_actual}" /></div>
+            <div class="form-field"><label class="form-label">打板封面色阶</label><select class="select" name="cover_palette">
+              <option value="cinnabar" ${init.cover_palette === "cinnabar" ? "selected" : ""}>红果朱砂（Cinnabar）</option>
+              <option value="ink" ${init.cover_palette === "ink" ? "selected" : ""}>审片黛墨（Ink）</option>
+              <option value="amber" ${init.cover_palette === "amber" ? "selected" : ""}>年代琥珀（Amber）</option>
+              <option value="jade" ${init.cover_palette === "jade" ? "selected" : ""}>青瓷松石（Jade）</option>
+              <option value="ochre" ${init.cover_palette === "ochre" ? "selected" : ""}>暖陶赭石（Ochre）</option>
+              <option value="slate" ${init.cover_palette === "slate" ? "selected" : ""}>暗石银灰（Slate）</option>
+            </select></div>
+            <div class="form-field is-full"><label class="form-label">一句话核心看点</label><textarea class="textarea" name="logline" rows="3">${esc(init.logline)}</textarea></div>
+          </div>
+          <div style="display:flex;justify-content:flex-end;gap:12px;margin-top:22px;padding-top:18px;border-top:1px solid var(--border-hairline);">
+            <a class="btn btn-secondary" href="${editing ? `#/dramas/${editing.id}` : "#/dramas"}">取消</a>
+            <button class="btn btn-primary" type="submit">${editing ? "保存档案修改" : "保存立项"}</button>
+          </div>
+        </form>
+        <aside class="panel" style="position:sticky;top:84px;">
+          <div class="panel-header" style="margin-bottom:14px;"><h2 class="panel-title" style="font-size:16px;">9:16 打板封面实时预览</h2><span class="panel-meta">随输入即时更新</span></div>
+          <div id="liveCoverBox" style="border-radius:10px;overflow:hidden;border:1px solid var(--border-strong);box-shadow:var(--shadow-poster);"></div>
+        </aside>
+      </div>`;
+
+    const form = document.getElementById("dramaEditorForm");
+    const pvBox = document.getElementById("liveCoverBox");
+    const syncPv = () => {
+      const fd = Object.fromEntries(new FormData(form).entries());
+      pvBox.innerHTML = renderSlateSvg({
+        id: editing ? editing.id : 0,
+        drama_code: (fd.drama_code || "HG-2026-XX").toUpperCase(),
+        title: fd.title || "未命名红果微短剧",
+        genre: fd.genre || "甜宠",
+        channel: fd.channel || "女频",
+        episodes: fd.episodes || 80,
+        stage: fd.stage || "筹备立项",
+        hongguo_heat: Number(fd.hongguo_heat || 0),
+        cover_palette: fd.cover_palette || "cinnabar",
+      });
+    };
+    form.addEventListener("input", syncPv);
+    form.addEventListener("change", syncPv);
+    syncPv();
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      try {
+        const fd = Object.fromEntries(new FormData(form).entries());
+        const saved = editing ? S.updateDrama(editing.id, fd) : S.createDrama(fd);
+        showFlash(editing ? `已更新档案：《${saved.title}》` : `已保存立项：《${saved.title}》`);
+        window.location.hash = `#/dramas/${saved.id}`;
+      } catch (err) {
+        showFlash(err.message, "error");
+      }
+    });
+  }
+
+  function renderAnalytics(root) {
+    updateNavHighlight("analytics");
+    const data = S.getDashboardAnalytics(analyticsFilter);
+    const sm = data.summary;
+
+    root.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">红果制片与分账数据洞察</h1>
+          <p class="page-desc">五种 ECharts 5 动态图表全部基于实时本地数据库聚合计算，你在任意页面增删改剧目或入账流水后，图表即刻同步变化。</p>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="#/dramas/new">新增剧目验证联动</a>
+      </div>
+
+      <div class="filter-bar">
+        <select class="select" id="aGenre"><option value="">全部题材赛道</option>${S.GENRES.map((g) => `<option value="${g}" ${analyticsFilter.genre === g ? "selected" : ""}>${g}</option>`).join("")}</select>
+        <select class="select" id="aChannel"><option value="">全部受众频向</option>${S.CHANNELS.map((c) => `<option value="${c}" ${analyticsFilter.channel === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+        <select class="select" id="aStage"><option value="">全部制片阶段</option>${S.STAGES.map((s) => `<option value="${s}" ${analyticsFilter.stage === s ? "selected" : ""}>${s}</option>`).join("")}</select>
+        <button type="button" class="btn btn-ghost btn-sm" id="aReset">恢复全库口径</button>
+        <span class="badge badge-accent" style="margin-left:auto;">超支剧目 ${sm.over_budget_count} 部</span>
+      </div>
+
+      <section class="analytics-kpis">
+        <div class="stat-tile"><div class="kpi-label">匹配剧目规模</div><div class="kpi-value">${sm.matched_count} 部</div></div>
+        <div class="stat-tile"><div class="kpi-label">核定总预算</div><div class="kpi-value">${sm.total_planned.toFixed(1)} 万</div></div>
+        <div class="stat-tile"><div class="kpi-label">累计实际支出</div><div class="kpi-value is-accent">${sm.total_actual.toFixed(1)} 万</div></div>
+        <div class="stat-tile"><div class="kpi-label">红果累计分账</div><div class="kpi-value text-positive">${sm.total_revenue.toFixed(1)} 万</div></div>
+        <div class="stat-tile"><div class="kpi-label">平均热度 / 净 ROI</div><div class="kpi-value" style="font-size:19px;">${sm.avg_heat.toLocaleString()} 万 <span class="text-muted">·</span> <span class="text-positive">${sm.avg_roi.toFixed(2)}x</span></div></div>
+      </section>
+
+      <section class="charts-grid">
+        <article class="chart-card span-7"><div class="panel-header"><h2 class="panel-title">TOP 剧目核定预算 vs 实际支出对比</h2><span class="panel-meta">分组柱状图 · 点击柱体直达档案</span></div><div id="chartBudgetCompare" class="chart-box"></div></article>
+        <article class="chart-card span-5"><div class="panel-header"><h2 class="panel-title">六大制作费用科目构成</h2><span class="panel-meta">环形占比图 · 汇总实时流水</span></div><div id="chartCostDonut" class="chart-box"></div></article>
+        <article class="chart-card span-12"><div class="panel-header"><h2 class="panel-title">2026 月度红果分账收入与平均峰值热度走势</h2><span class="panel-meta">双轴平滑面积折线图</span></div><div id="chartMonthlyTrend" class="chart-box"></div></article>
+        <article class="chart-card span-7"><div class="panel-header"><h2 class="panel-title">制作投入 × 红果热度 × 净 ROI 气泡矩阵</h2><span class="panel-meta">多维散点气泡图 · 点击气泡下钻</span></div><div id="chartRoiScatter" class="chart-box-tall"></div></article>
+        <article class="chart-card span-5"><div class="panel-header"><h2 class="panel-title">六大题材赛道五维能力画像</h2><span class="panel-meta">多维雷达图 · 热度 / ROI / 控管 / 准点 / 转化</span></div><div id="chartGenreRadar" class="chart-box-tall"></div></article>
+      </section>`;
+
+    C.renderDashboard(data);
+    lastRenderCtx = { type: "analytics" };
+
+    const onFilter = () => {
+      analyticsFilter.genre = document.getElementById("aGenre").value;
+      analyticsFilter.channel = document.getElementById("aChannel").value;
+      analyticsFilter.stage = document.getElementById("aStage").value;
+      renderAnalytics(root);
+    };
+    ["aGenre", "aChannel", "aStage"].forEach((id) => document.getElementById(id).addEventListener("change", onFilter));
+    document.getElementById("aReset").addEventListener("click", () => { Object.assign(analyticsFilter, { genre: "", channel: "", stage: "" }); renderAnalytics(root); });
+  }
+
+  function renderStudios(root) {
+    C.disposeAll();
+    updateNavHighlight("studios");
+    const studios = S.listStudios();
+    root.innerHTML = `
+      <div class="page-header"><div><h1 class="page-title">承制厂牌与主创团队</h1><p class="page-desc">当前合作 <strong class="mono">${studios.length}</strong> 家承制厂牌，支持登记与安全移除（名下存在关联短剧时自动触发外键保护提示）。</p></div></div>
+      <section class="panel" style="margin-bottom:24px;">
+        <div class="panel-header" style="margin-bottom:14px;"><h2 class="panel-title" style="font-size:17px;">登记新承制厂牌</h2></div>
+        <form id="addStudioForm" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+          <input class="input" name="name" placeholder="厂牌名称 *" required />
+          <input class="input" name="producer" placeholder="总制片人 *" required />
+          <input class="input" name="lead_director" placeholder="核心导演 *" required />
+          <input class="input" name="city" placeholder="制作驻地 *" required />
+          <select class="select" name="tier">${S.TIERS.map((t) => `<option value="${t}">${t} 级核心厂牌</option>`).join("")}</select>
+          <input class="input" name="contact" placeholder="脱敏联络方式 *" required />
+          <input class="input" name="notes" placeholder="擅长题材与备注" />
+          <button class="btn btn-primary btn-sm" type="submit">登记厂牌</button>
+        </form>
+      </section>
+      <section class="studio-grid">
+        ${studios.map((st) => `
+          <article class="panel" style="display:flex;flex-direction:column;gap:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;"><h2 class="panel-title" style="font-size:18px;">${esc(st.name)}</h2><span class="badge ${st.tier === "S" ? "badge-accent" : st.tier === "A" ? "badge-positive" : "badge-neutral"}">${st.tier} 级</span></div>
+                <div class="text-muted" style="font-size:13px;margin-top:4px;">${esc(st.city)} · 总制片 ${esc(st.producer)} · 核心导演 ${esc(st.lead_director)}</div>
+              </div>
+              <button type="button" class="btn btn-danger-outline btn-sm" data-del-studio="${st.id}">移除</button>
+            </div>
+            <p style="margin:0;font-size:13.5px;color:var(--text-secondary);">${esc(st.notes || "暂无补充备注。")}</p>
+            <div class="kpi-ledger" style="grid-template-columns:repeat(4,minmax(0,1fr));">
+              <div class="kpi-cell" style="padding:12px 10px 10px 0;"><div class="kpi-label">承制剧数</div><div class="kpi-value" style="font-size:18px;">${st.drama_count} 部</div></div>
+              <div class="kpi-cell" style="padding:12px 10px 10px 12px;"><div class="kpi-label">核定总预算</div><div class="kpi-value" style="font-size:18px;">${st.total_planned_budget.toFixed(0)}万</div></div>
+              <div class="kpi-cell" style="padding:12px 10px 10px 12px;"><div class="kpi-label">累计分账</div><div class="kpi-value text-positive" style="font-size:18px;">${st.total_revenue.toFixed(0)}万</div></div>
+              <div class="kpi-cell" style="padding:12px 0 10px 12px;"><div class="kpi-label">上线均 ROI</div><div class="kpi-value is-accent" style="font-size:18px;">${st.avg_roi ? st.avg_roi.toFixed(2) + "x" : "--"}</div></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--text-muted);"><span class="mono">${esc(st.contact)}</span><button type="button" class="btn btn-ghost btn-sm text-accent" data-filter-studio="${st.id}">筛选该厂牌剧目</button></div>
+          </article>`).join("")}
+      </section>`;
+
+    document.getElementById("addStudioForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      try {
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        const rec = S.createStudio(fd);
+        showFlash(`已登记承制厂牌「${rec.name}」`);
+        renderStudios(root);
+      } catch (err) { showFlash(err.message, "error"); }
+    });
+    root.querySelectorAll("[data-del-studio]").forEach((btn) => btn.addEventListener("click", () => {
+      try {
+        const name = S.deleteStudio(btn.dataset.delStudio);
+        showFlash(`已移除承制厂牌「${name}」`);
+        renderStudios(root);
+      } catch (err) { showFlash(err.message, "error"); }
+    }));
+    root.querySelectorAll("[data-filter-studio]").forEach((btn) => btn.addEventListener("click", () => {
+      Object.assign(listState, { q: "", genre: "", channel: "", stage: "", studio_id: btn.dataset.filterStudio, page: 1 });
+      window.location.hash = "#/dramas";
+    }));
+  }
+
+  function renderSchedules(root) {
+    C.disposeAll();
+    updateNavHighlight("schedules");
+    const all = S.listSchedules();
+    const counts = Object.fromEntries(S.SCHEDULE_STATUSES.map((st) => [st, all.filter((x) => x.status === st).length]));
+    const filtered = S.listSchedules(scheduleFilter);
+    const dramas = S.getAllDramas();
+
+    root.innerHTML = `
+      <div class="page-header"><div><h1 class="page-title">全局片场通告与排期调度</h1><p class="page-desc">跨剧目统览全部拍摄通告，支持按状态筛选、快捷发布与行内流转状态。</p></div></div>
+      <section class="analytics-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:22px;">
+        <div class="stat-tile"><div class="kpi-label">已杀青通告</div><div class="kpi-value text-positive">${counts["已杀青"]}</div></div>
+        <div class="stat-tile"><div class="kpi-label">片场拍摄中</div><div class="kpi-value text-warning">${counts["拍摄中"]}</div></div>
+        <div class="stat-tile"><div class="kpi-label">待拍摄排期</div><div class="kpi-value">${counts["待拍摄"]}</div></div>
+        <div class="stat-tile"><div class="kpi-label">延期风险通告</div><div class="kpi-value is-accent">${counts["延期"]}</div></div>
+      </section>
+      <section class="panel" style="margin-bottom:22px;">
+        <div class="panel-header" style="margin-bottom:14px;"><h2 class="panel-title" style="font-size:17px;">发布片场拍摄通告</h2></div>
+        <form id="globalAddSch" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+          <select class="select" name="drama_id" required><option value="">选择所属短剧 *</option>${dramas.map((d) => `<option value="${d.id}">${esc(d.drama_code)} · ${esc(d.title)}</option>`).join("")}</select>
+          <input class="input mono" type="number" name="shoot_day" min="1" max="60" placeholder="拍摄日序（如 1）*" required />
+          <input class="input mono" type="date" name="shoot_date" value="${todayIso()}" required />
+          <input class="input" name="scene_range" placeholder="场次范围（如 01-16场）*" required />
+          <input class="input" name="location" placeholder="主要取景地 *" required />
+          <input class="input" name="lead_crew" placeholder="现场统筹 *" required />
+          <select class="select" name="status">${S.SCHEDULE_STATUSES.map((st) => `<option value="${st}">${st}</option>`).join("")}</select>
+          <button class="btn btn-primary btn-sm" type="submit">发布通告</button>
+        </form>
+      </section>
+      <div class="filter-bar">
+        <select class="select" id="sStatus"><option value="">全部通告状态</option>${S.SCHEDULE_STATUSES.map((st) => `<option value="${st}" ${scheduleFilter.status === st ? "selected" : ""}>${st}</option>`).join("")}</select>
+        <select class="select" id="sDrama"><option value="">全部关联短剧</option>${dramas.map((d) => `<option value="${d.id}" ${String(scheduleFilter.drama_id) === String(d.id) ? "selected" : ""}>${esc(d.drama_code)} · ${esc(d.title)}</option>`).join("")}</select>
+        <button type="button" class="btn btn-ghost btn-sm" id="sReset">查看全部</button>
+        <span class="mono text-muted" style="margin-left:auto;font-size:12.5px;">共显示 ${filtered.length} 条通告</span>
+      </div>
+      <div class="ledger-table-wrap"><table class="ledger-table">
+        <thead><tr><th>日期 / 日序</th><th>所属短剧</th><th>场次范围</th><th>主要取景地</th><th>统筹与备注</th><th>状态切换</th><th>操作</th></tr></thead>
+        <tbody>${filtered.map((s) => `
+          <tr>
+            <td class="mono" style="white-space:nowrap;"><div>${esc(s.shoot_date)}</div><div class="text-muted" style="font-size:11.5px;">DAY ${String(s.shoot_day).padStart(2, "0")}</div></td>
+            <td><a href="#/dramas/${s.drama_id}" style="font-weight:600;">${esc(s.drama ? s.drama.title : "")}</a><div class="mono text-muted" style="font-size:11.5px;">${esc(s.drama ? s.drama.drama_code : "")}</div></td>
+            <td class="mono">${esc(s.scene_range)}</td>
+            <td>${esc(s.location)}</td>
+            <td><div>${esc(s.lead_crew)}</div>${s.notes ? `<div class="text-muted" style="font-size:12px;">${esc(s.notes)}</div>` : ""}</td>
+            <td><select class="select" data-g-status="${s.id}" style="padding:4px 8px;font-size:12px;">${S.SCHEDULE_STATUSES.map((st) => `<option value="${st}" ${s.status === st ? "selected" : ""}>${st}</option>`).join("")}</select></td>
+            <td><button type="button" class="btn btn-ghost btn-sm text-accent" data-g-del="${s.id}">删除</button></td>
+          </tr>`).join("")}</tbody>
+      </table></div>`;
+
+    document.getElementById("globalAddSch").addEventListener("submit", (e) => {
+      e.preventDefault();
+      try {
+        const fd = Object.fromEntries(new FormData(e.target).entries());
+        S.createSchedule(fd.drama_id, fd);
+        showFlash(`已发布 Day ${fd.shoot_day} 通告`);
+        renderSchedules(root);
+      } catch (err) { showFlash(err.message, "error"); }
+    });
+    const onF = () => {
+      scheduleFilter.status = document.getElementById("sStatus").value;
+      scheduleFilter.drama_id = document.getElementById("sDrama").value;
+      renderSchedules(root);
+    };
+    document.getElementById("sStatus").addEventListener("change", onF);
+    document.getElementById("sDrama").addEventListener("change", onF);
+    document.getElementById("sReset").addEventListener("click", () => { Object.assign(scheduleFilter, { status: "", drama_id: "" }); renderSchedules(root); });
+    root.querySelectorAll("[data-g-status]").forEach((sel) => sel.addEventListener("change", () => { S.updateScheduleStatus(sel.dataset.gStatus, sel.value); showFlash(`已更新通告状态为「${sel.value}」`); renderSchedules(root); }));
+    root.querySelectorAll("[data-g-del]").forEach((btn) => btn.addEventListener("click", () => { S.deleteSchedule(btn.dataset.gDel); showFlash("已删除通告"); renderSchedules(root); }));
+  }
+
+  function route() {
+    const root = document.getElementById("appRoot");
+    if (!root) return;
+    lastRenderCtx = null;
+    const hash = (window.location.hash || "#/").replace(/^#/, "");
+    window.scrollTo(0, 0);
+
+    if (hash === "/" || hash === "") return renderHome(root);
+    if (hash === "/dramas") return renderDramas(root);
+    if (hash === "/dramas/new") return renderDramaForm(root, null);
+    const editMatch = hash.match(/^\/dramas\/(\d+)\/edit$/);
+    if (editMatch) return renderDramaForm(root, Number(editMatch[1]));
+    const detailMatch = hash.match(/^\/dramas\/(\d+)$/);
+    if (detailMatch) return renderDramaDetail(root, Number(detailMatch[1]));
+    if (hash === "/analytics") return renderAnalytics(root);
+    if (hash === "/studios") return renderStudios(root);
+    if (hash === "/schedules") return renderSchedules(root);
+    renderHome(root);
+  }
+
+  window.addEventListener("frameledger:themechange", () => {
+    if (!lastRenderCtx) return;
+    if (lastRenderCtx.type === "analytics") {
+      C.renderDashboard(S.getDashboardAnalytics(analyticsFilter));
+    } else if (lastRenderCtx.type === "detail") {
+      const d = S.getDrama(lastRenderCtx.dramaId);
+      if (d) C.renderMiniCost("dramaCostMiniChart", S.getDramaCostBreakdown(d));
+    }
+  });
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    bindNavHoverOnce();
+    const resetBtn = document.getElementById("resetDemoBtn");
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        S.resetDemo();
+        showFlash("已重置为 296 条标准演示数据集");
+        route();
+      });
+    }
+    await S.init();
+    window.addEventListener("hashchange", route);
+    route();
+  });
+})();

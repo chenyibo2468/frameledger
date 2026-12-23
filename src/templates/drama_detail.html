@@ -1,0 +1,222 @@
+{% extends "base.html" %}
+{% from "partials/cover_svg.html" import render_slate_cover %}
+
+{% block title %}{{ drama.title }} · 档案与核算 · 帧序 FrameLedger{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">返回短剧片单库</a>
+  <div style="display:flex;gap:10px;align-items:center;">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.drama_edit', drama_id=drama.id) }}">编辑剧目档案</a>
+    <form method="post" action="{{ url_for('pages.drama_delete_post', drama_id=drama.id) }}"
+          onsubmit="return confirm('确认删除短剧《{{ drama.title }}》及其所有关联通告与成本流水？此操作不可撤销。');">
+      <button class="btn btn-danger-outline btn-sm" type="submit">删除剧目</button>
+    </form>
+  </div>
+</div>
+
+{# 单剧档案头部：9:16 竖屏打板封面 + 核心台账读数 + 内嵌成本对比图 #}
+<section class="detail-hero">
+  <div style="border-radius:12px;overflow:hidden;border:1px solid var(--border-strong);box-shadow:var(--shadow-poster);">
+    {{ render_slate_cover(drama) }}
+  </div>
+
+  <div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+      <span class="mono text-muted">{{ drama.drama_code }}</span>
+      <span class="badge {% if drama.stage == '红果热播' %}badge-accent{% elif drama.stage == '开机拍摄' %}badge-warning{% elif drama.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
+        <span class="badge-dot"></span>{{ drama.stage }}
+      </span>
+      <span class="badge badge-neutral">{{ drama.genre }} · {{ drama.channel }} · {{ drama.episodes }} 集</span>
+    </div>
+
+    <h1 class="page-title" style="margin-bottom:10px;">{{ drama.title }}</h1>
+    <p class="page-desc" style="margin-top:0;margin-bottom:20px;">
+      {{ drama.logline or "暂未录入剧情看点简介。" }}
+    </p>
+
+    <div class="kpi-ledger" style="margin-bottom:20px;">
+      <div class="kpi-cell">
+        <div class="kpi-label">核定预算 / 累计实支</div>
+        <div class="kpi-value {% if drama.is_over_budget %}is-accent{% endif %}">
+          {{ "%.1f"|format(drama.actual_cost) }} <span style="font-size:14px;color:var(--text-muted);">/ {{ "%.1f"|format(drama.budget_planned) }}万</span>
+        </div>
+        <div class="kpi-sub">
+          {% if drama.is_over_budget %}
+            <span class="text-accent">已超支 +{{ "%.1f"|format(drama.overrun_rate) }}%</span>
+          {% else %}
+            <span class="text-positive">预算可控（执行 {{ "%.1f"|format(drama.budget_utilization) }}%）</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">红果峰值热度</div>
+        <div class="kpi-value">{{ "{:,}".format(drama.hongguo_heat) ~ 'W' if drama.hongguo_heat else '--' }}</div>
+        <div class="kpi-sub">追剧收藏 {{ drama.favorites_count }} 万</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">累计分账 / 净 ROI</div>
+        <div class="kpi-value text-positive">{{ "%.2fx"|format(drama.net_roi) if drama.net_roi else '--' }}</div>
+        <div class="kpi-sub">分账 {{ "%.1f"|format(drama.revenue_actual) }} 万 · 净利 {{ "%+.1f"|format(drama.net_profit) }} 万</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">承制厂牌与档期</div>
+        <div class="kpi-value" style="font-size:16px;font-family:var(--font-sans);">{{ drama.studio.name if drama.studio else "--" }}</div>
+        <div class="kpi-sub mono" style="white-space:nowrap;">开机 {{ drama.start_date }}</div>
+        <div class="kpi-sub mono" style="margin-top:2px;white-space:nowrap;">上线 {{ drama.release_date or "待定" }}</div>
+      </div>
+    </div>
+
+    {# 预算执行条 + 单剧六科目对比小图 #}
+    <div class="panel" style="padding:18px 20px;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
+        <span style="font-weight:600;font-size:13.5px;">单剧六大科目预算执行对比（万元）</span>
+        <span class="mono text-muted" style="font-size:12px;">
+          执行率 {{ "%.1f"|format(drama.budget_utilization) }}% · 通告杀青 {{ drama.schedule_completed }}/{{ drama.schedule_total }}
+        </span>
+      </div>
+      <div class="progress-track">
+        {% set bar_w = drama.budget_utilization if drama.budget_utilization <= 100 else 100 %}
+        <div class="progress-fill {% if drama.is_over_budget %}is-over{% endif %}" style="width: {{ bar_w }}%;"></div>
+      </div>
+      <div id="dramaCostMiniChart" class="chart-box-mini" style="margin-top:12px;"></div>
+      <script id="dramaCostData" type="application/json">{{ cost_breakdown | tojson }}</script>
+    </div>
+  </div>
+</section>
+
+{# 下方双栏工作台：左栏拍摄通告 CRUD，右栏成本核算流水入账与撤销 #}
+<div class="two-col-grid">
+  {# 拍摄通告排期子表 #}
+  <section class="panel" id="schedules-panel">
+    <div class="panel-header">
+      <h2 class="panel-title">分日拍摄通告（{{ drama.schedule_total }} 条）</h2>
+      <span class="panel-meta">杀青进度 {{ "%.1f"|format(drama.schedule_progress) }}%</span>
+    </div>
+
+    <form class="inline-add-form" method="post" action="{{ url_for('pages.drama_add_schedule', drama_id=drama.id) }}">
+      <input class="input" type="number" name="shoot_day" min="1" max="60" value="{{ next_shoot_day }}" placeholder="日序" required />
+      <input class="input" type="date" name="shoot_date" value="{{ today_str }}" required />
+      <input class="input" type="text" name="scene_range" placeholder="场次如 71-82场" required />
+      <input class="input" type="text" name="location" placeholder="主要取景地" required />
+      <input class="input" type="text" name="lead_crew" placeholder="现场统筹" required />
+      <button class="btn btn-primary btn-sm" type="submit">新增通告</button>
+    </form>
+
+    {% if drama.schedules %}
+    <div class="ledger-table-wrap">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>日序</th>
+            <th>日期 / 场次</th>
+            <th>取景地 / 统筹</th>
+            <th>状态切换</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in drama.schedules %}
+          <tr>
+            <td class="mono">D{{ "%02d"|format(s.shoot_day) }}</td>
+            <td style="white-space:nowrap;">
+              <div class="mono" style="font-size:12.5px;">{{ s.shoot_date }}</div>
+              <div class="text-muted" style="font-size:12px;">{{ s.scene_range }}</div>
+            </td>
+            <td>
+              <div>{{ s.location }}</div>
+              <div class="text-muted" style="font-size:12px;">{{ s.lead_crew }}{% if s.notes %} · {{ s.notes }}{% endif %}</div>
+            </td>
+            <td>
+              <form method="post" action="{{ url_for('pages.schedule_change_status', schedule_id=s.id) }}" style="display:flex;gap:6px;align-items:center;">
+                <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#schedules-panel" />
+                <select class="select" name="status" style="padding:4px 8px;font-size:12px;" onchange="this.form.submit()">
+                  {% for st in schedule_statuses %}
+                    <option value="{{ st }}" {% if s.status == st %}selected{% endif %}>{{ st }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+            </td>
+            <td>
+              <form method="post" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+                <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#schedules-panel" />
+                <button class="btn btn-ghost btn-sm text-accent" type="submit" title="删除通告">删</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted" style="margin:12px 0 0;">尚无拍摄通告，可在上方快捷登记开机日排期。</p>
+    {% endif %}
+  </section>
+
+  {# 成本核算流水子表 #}
+  <section class="panel" id="budget-panel">
+    <div class="panel-header">
+      <h2 class="panel-title">制作成本流水（{{ drama.budget_entries | length }} 笔）</h2>
+      <span class="panel-meta">入账后自动重算全站数据看板</span>
+    </div>
+
+    <form class="inline-add-form" method="post" action="{{ url_for('pages.drama_add_budget', drama_id=drama.id) }}">
+      <select class="select" name="category" required>
+        {% for cat in budget_categories %}
+          <option value="{{ cat }}">{{ cat }}</option>
+        {% endfor %}
+      </select>
+      <input class="input mono" type="number" step="0.01" min="0" name="planned_amount" placeholder="科目预算(万)" value="0" />
+      <input class="input mono" type="number" step="0.01" min="0.01" name="actual_amount" placeholder="实支金额(万)" required />
+      <input class="input mono" type="date" name="spent_date" value="{{ today_str }}" required />
+      <input class="input" type="text" name="handler" placeholder="经办人" required />
+      <button class="btn btn-primary btn-sm" type="submit">入账成本</button>
+    </form>
+
+    {% if drama.budget_entries %}
+    <div class="ledger-table-wrap">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>科目 / 凭证</th>
+            <th class="num-right">预算(万)</th>
+            <th class="num-right">实支(万)</th>
+            <th>日期 / 经办</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in drama.budget_entries %}
+          <tr>
+            <td>
+              <div style="font-weight:600;">{{ b.category }}</div>
+              <div class="text-muted" style="font-size:12px;">{{ b.voucher_note or "常规制作核算单" }}</div>
+            </td>
+            <td class="num-right">{{ "%.2f"|format(b.planned_amount) }}</td>
+            <td class="num-right {% if b.actual_amount > b.planned_amount and b.planned_amount > 0 %}text-accent{% endif %}">
+              {{ "%.2f"|format(b.actual_amount) }}
+            </td>
+            <td>
+              <div class="mono" style="font-size:12px;">{{ b.spent_date }}</div>
+              <div class="text-muted" style="font-size:12px;">{{ b.handler }}</div>
+            </td>
+            <td>
+              <form method="post" action="{{ url_for('pages.budget_delete_post', entry_id=b.id) }}">
+                <button class="btn btn-ghost btn-sm text-accent" type="submit" title="撤销该笔成本流水">删</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-muted" style="margin:12px 0 0;">尚无支出流水，录入第一笔制作费用后上方预算图与全站看板将同步更新。</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

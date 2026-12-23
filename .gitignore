@@ -1,0 +1,19 @@
+# 环境变量与敏感凭据
+.env
+.env.local
+
+# Python 缓存与测试产物
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 虚拟环境与编辑器配置
+.venv/
+venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

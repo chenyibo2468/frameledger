@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+
+{% block title %}红果制片与分账数据洞察 · 帧序 FrameLedger{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div id="analyticsRoot">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">红果制片与分账数据洞察</h1>
+      <p class="page-desc">五种动态图表全部实时拉取后端 SQLite 聚合接口（<code>/api/analytics/overview</code>），任意 CRUD 变更后即刻同步重绘。</p>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;">
+      <span id="analyticsSyncStatus" class="mono text-muted" style="font-size:12px;">正在初始化看板…</span>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.drama_create') }}">新增剧目验证联动</a>
+    </div>
+  </div>
+
+  {# 唯一权威筛选控制源 #}
+  <div class="filter-bar">
+    <select class="select" id="filterGenre" aria-label="按题材筛选看板">
+      <option value="">全部题材赛道</option>
+      {% for g in genres %}
+        <option value="{{ g }}">{{ g }}</option>
+      {% endfor %}
+    </select>
+
+    <select class="select" id="filterChannel" aria-label="按频向筛选看板">
+      <option value="">全部受众频向</option>
+      {% for c in channels %}
+        <option value="{{ c }}">{{ c }}</option>
+      {% endfor %}
+    </select>
+
+    <select class="select" id="filterStage" aria-label="按阶段筛选看板">
+      <option value="">全部制片阶段</option>
+      {% for s in stages %}
+        <option value="{{ s }}">{{ s }}</option>
+      {% endfor %}
+    </select>
+
+    <button class="btn btn-ghost btn-sm" type="button" id="filterResetBtn">恢复全库口径</button>
+    <span id="kpiOverCount" class="badge badge-accent" style="margin-left:auto;">超支剧目 --</span>
+  </div>
+
+  {# 实时同步统计指标 #}
+  <section class="analytics-kpis" aria-label="筛选口径汇总读数">
+    <div class="stat-tile">
+      <div class="kpi-label">匹配剧目规模</div>
+      <div class="kpi-value" id="kpiMatched">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="kpi-label">核定总预算</div>
+      <div class="kpi-value" id="kpiPlanned">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="kpi-label">累计实际支出</div>
+      <div class="kpi-value is-accent" id="kpiActual">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="kpi-label">红果累计分账</div>
+      <div class="kpi-value text-positive" id="kpiRevenue">--</div>
+    </div>
+    <div class="stat-tile">
+      <div class="kpi-label">平均热度 / 净 ROI</div>
+      <div class="kpi-value" style="font-size:19px;">
+        <span id="kpiAvgHeat">--</span>
+        <span class="text-muted" style="font-size:13px;"> · </span>
+        <span id="kpiAvgRoi" class="text-positive">--</span>
+      </div>
+    </div>
+  </section>
+
+  {# 5 种不同类型动态图表 12 栏非对称网格 #}
+  <section class="charts-grid">
+    <article class="chart-card span-7">
+      <div class="panel-header">
+        <h2 class="panel-title">TOP 剧目核定预算 vs 实际支出对比</h2>
+        <span class="panel-meta">分组柱状图 · 红色柱体表超支 · 点击直达档案</span>
+      </div>
+      <div id="chartBudgetCompare" class="chart-box"></div>
+    </article>
+
+    <article class="chart-card span-5">
+      <div class="panel-header">
+        <h2 class="panel-title">六大制作费用科目构成</h2>
+        <span class="panel-meta">环形占比图 · 汇总真实成本流水</span>
+      </div>
+      <div id="chartCostDonut" class="chart-box"></div>
+    </article>
+
+    <article class="chart-card span-12">
+      <div class="panel-header">
+        <h2 class="panel-title">2026 月度红果分账收入与平均峰值热度走势</h2>
+        <span class="panel-meta">双轴平滑面积折线图 · 按上线月份实时聚合</span>
+      </div>
+      <div id="chartMonthlyTrend" class="chart-box"></div>
+    </article>
+
+    <article class="chart-card span-7">
+      <div class="panel-header">
+        <h2 class="panel-title">制作投入 × 红果热度 × 净 ROI 气泡矩阵</h2>
+        <span class="panel-meta">多维散点气泡图 · 气泡面积代表 ROI 倍数 · 点击下钻</span>
+      </div>
+      <div id="chartRoiScatter" class="chart-box-tall"></div>
+    </article>
+
+    <article class="chart-card span-5">
+      <div class="panel-header">
+        <h2 class="panel-title">六大题材赛道五维能力画像</h2>
+        <span class="panel-meta">多维雷达图 · 热度 / ROI / 控管 / 准点 / 转化</span>
+      </div>
+      <div id="chartGenreRadar" class="chart-box-tall"></div>
+    </article>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23C83226'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='%23FFFDF9' font-family='serif' font-size='17' font-weight='700'%3E%E5%B8%A7%3C/text%3E%3C/svg%3E" />
+  <title>帧序 · FrameLedger — 红果微短剧全周期制片与分账洞察系统</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("frameledger-theme");
+        if (saved === "dark" || saved === "light") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (_e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="./css/tokens.css" />
+  <link rel="stylesheet" href="./css/layout.css" />
+  <link rel="stylesheet" href="./css/components.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-mark" href="#/">
+        <span class="brand-seal" aria-hidden="true">帧</span>
+        <span class="brand-text">
+          <span class="brand-title">帧序 FrameLedger</span>
+          <span class="brand-sub">HONGGUO SHORT-DRAMA LEDGER</span>
+        </span>
+      </a>
+
+      <nav class="main-nav" id="mainNav" aria-label="主导航">
+        <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
+        <a class="nav-link" data-nav="home" href="#/">总览</a>
+        <a class="nav-link" data-nav="dramas" href="#/dramas">短剧片单</a>
+        <a class="nav-link" data-nav="analytics" href="#/analytics">数据洞察</a>
+        <a class="nav-link" data-nav="studios" href="#/studios">承制厂牌</a>
+        <a class="nav-link" data-nav="schedules" href="#/schedules">片场通告</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-primary btn-sm" href="#/dramas/new">立项新剧</a>
+        <button type="button" class="theme-toggle-btn" id="themeToggleBtn" title="切换深浅主题" aria-label="切换深浅主题">
+          <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="themeIconSun" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-shell">
+    <div id="flashStack" class="flash-stack" role="status" aria-live="polite"></div>
+    <div id="appRoot">
+      <div class="panel" style="text-align:center;padding:64px 24px;">
+        <p class="text-muted">正在加载红果微短剧制片台账数据…</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>帧序 · FrameLedger v1.0.0 — 红果微短剧全周期制片排期、成本核算与分账洞察系统</span>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <span class="mono">OPEN SOURCE DEMO · LOCAL STORAGE PERSISTENCE</span>
+        <button type="button" id="resetDemoBtn" class="btn btn-ghost btn-sm" style="font-size:12px;">重置演示数据</button>
+        <a class="btn btn-secondary btn-sm" style="font-size:12px;" href="https://github.com/chenyibo2468/frameledger" target="_blank" rel="noopener">GitHub 源码</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./vendor/echarts.min.js"></script>
+  <script src="./js/theme.js"></script>
+  <script src="./js/store.js"></script>
+  <script src="./js/charts.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>

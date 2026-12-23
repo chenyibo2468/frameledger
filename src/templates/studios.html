@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+
+{% block title %}承制厂牌管理中心 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">承制厂牌与主创团队</h1>
+    <p class="page-desc">当前合作 <strong class="mono">{{ studios | length }}</strong> 家微短剧承制厂牌；支持新增、编辑与安全移除（名下存在关联短剧时自动触发外键保护提示）。</p>
+  </div>
+</div>
+
+{# 新建承制厂牌面板 #}
+<section class="panel" style="margin-bottom:26px;">
+  <div class="panel-header" style="margin-bottom:14px;">
+    <h2 class="panel-title" style="font-size:17px;">登记新承制厂牌</h2>
+    <span class="panel-meta">提交后立即入库，可在立项短剧时直接关联</span>
+  </div>
+  <form method="post" action="{{ url_for('pages.studios_hub') }}" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+    <input class="input" type="text" name="name" placeholder="厂牌名称 *" required />
+    <input class="input" type="text" name="producer" placeholder="总制片人 *" required />
+    <input class="input" type="text" name="lead_director" placeholder="核心导演 *" required />
+    <input class="input" type="text" name="city" placeholder="制作驻地（如 浙江·横店）*" required />
+    <select class="select" name="tier">
+      {% for t in tiers %}
+        <option value="{{ t }}">{{ t }} 级核心厂牌</option>
+      {% endfor %}
+    </select>
+    <input class="input" type="text" name="contact" placeholder="脱敏联络邮箱/方式 *" required />
+    <input class="input" type="text" name="notes" placeholder="擅长题材与产能备注" />
+    <button class="btn btn-primary btn-sm" type="submit">登记厂牌</button>
+  </form>
+</section>
+
+{# 厂牌卡片矩阵 #}
+<section class="studio-grid">
+  {% for st in studios %}
+  <article class="panel" style="display:flex;flex-direction:column;gap:14px;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <h2 class="panel-title" style="font-size:18px;">{{ st.name }}</h2>
+          <span class="badge {% if st.tier == 'S' %}badge-accent{% elif st.tier == 'A' %}badge-positive{% else %}badge-neutral{% endif %}">{{ st.tier }} 级</span>
+        </div>
+        <div class="text-muted" style="font-size:13px;margin-top:4px;">
+          {{ st.city }} · 总制片 {{ st.producer }} · 核心导演 {{ st.lead_director }}
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn btn-secondary btn-sm"
+                data-edit-studio
+                data-id="{{ st.id }}"
+                data-name="{{ st.name }}"
+                data-producer="{{ st.producer }}"
+                data-director="{{ st.lead_director }}"
+                data-city="{{ st.city }}"
+                data-tier="{{ st.tier }}"
+                data-contact="{{ st.contact }}"
+                data-notes="{{ st.notes }}">
+          编辑
+        </button>
+        <form method="post" action="{{ url_for('pages.studio_delete_post', studio_id=st.id) }}">
+          <button type="submit" class="btn btn-danger-outline btn-sm">移除</button>
+        </form>
+      </div>
+    </div>
+
+    <p style="margin:0;font-size:13.5px;color:var(--text-secondary);">{{ st.notes or "暂无补充备注。" }}</p>
+
+    <div class="kpi-ledger" style="grid-template-columns:repeat(4,minmax(0,1fr));">
+      <div class="kpi-cell" style="padding:12px 10px 10px 0;">
+        <div class="kpi-label">承制剧数</div>
+        <div class="kpi-value" style="font-size:18px;">{{ st.drama_count }} 部</div>
+      </div>
+      <div class="kpi-cell" style="padding:12px 10px 10px 12px;">
+        <div class="kpi-label">核定总预算</div>
+        <div class="kpi-value" style="font-size:18px;">{{ "%.0f"|format(st.total_planned_budget) }}万</div>
+      </div>
+      <div class="kpi-cell" style="padding:12px 10px 10px 12px;">
+        <div class="kpi-label">累计分账</div>
+        <div class="kpi-value text-positive" style="font-size:18px;">{{ "%.0f"|format(st.total_revenue) }}万</div>
+      </div>
+      <div class="kpi-cell" style="padding:12px 0 10px 12px;">
+        <div class="kpi-label">上线均 ROI</div>
+        <div class="kpi-value is-accent" style="font-size:18px;">{{ "%.2fx"|format(st.avg_roi) if st.avg_roi else '--' }}</div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--text-muted);">
+      <span class="mono">{{ st.contact }}</span>
+      <a class="text-accent" href="{{ url_for('pages.dramas_list', studio_id=st.id) }}">筛选该厂牌剧目</a>
+    </div>
+  </article>
+  {% endfor %}
+</section>
+
+{# 厂牌编辑弹窗 #}
+<div class="modal-backdrop" id="studioEditModal" role="dialog" aria-modal="true" aria-labelledby="studioEditTitle">
+  <div class="modal-dialog">
+    <div class="panel-header">
+      <h2 class="panel-title" id="studioEditTitle">编辑承制厂牌信息</h2>
+      <button type="button" class="flash-close" data-close-modal aria-label="关闭弹窗">&times;</button>
+    </div>
+    <form id="studioEditForm" method="post" class="form-grid">
+      <div class="form-field">
+        <label class="form-label">厂牌名称 *</label>
+        <input class="input" type="text" name="name" required />
+      </div>
+      <div class="form-field">
+        <label class="form-label">厂牌等级 *</label>
+        <select class="select" name="tier">
+          {% for t in tiers %}
+            <option value="{{ t }}">{{ t }} 级</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-field">
+        <label class="form-label">总制片人 *</label>
+        <input class="input" type="text" name="producer" required />
+      </div>
+      <div class="form-field">
+        <label class="form-label">核心导演 *</label>
+        <input class="input" type="text" name="lead_director" required />
+      </div>
+      <div class="form-field">
+        <label class="form-label">制作驻地 *</label>
+        <input class="input" type="text" name="city" required />
+      </div>
+      <div class="form-field">
+        <label class="form-label">脱敏联络方式 *</label>
+        <input class="input" type="text" name="contact" required />
+      </div>
+      <div class="form-field is-full">
+        <label class="form-label">备注</label>
+        <textarea class="textarea" name="notes" rows="2"></textarea>
+      </div>
+      <div class="form-field is-full" style="flex-direction:row;justify-content:flex-end;gap:10px;margin-top:6px;">
+        <button type="button" class="btn btn-secondary btn-sm" data-close-modal>取消</button>
+        <button type="submit" class="btn btn-primary btn-sm">保存厂牌修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

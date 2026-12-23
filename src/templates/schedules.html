@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+
+{% block title %}全局片场通告调度板 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">全局片场通告与排期调度</h1>
+    <p class="page-desc">跨剧目统览全部拍摄通告，按状态快速过滤，并支持一键流转通告进度（待拍摄 / 拍摄中 / 已杀青 / 延期）。</p>
+  </div>
+</div>
+
+{# 四状态实时汇总读数 #}
+<section class="analytics-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:22px;">
+  <div class="stat-tile">
+    <div class="kpi-label">已杀青通告</div>
+    <div class="kpi-value text-positive">{{ status_counts.get('已杀青', 0) }}</div>
+  </div>
+  <div class="stat-tile">
+    <div class="kpi-label">片场拍摄中</div>
+    <div class="kpi-value text-warning">{{ status_counts.get('拍摄中', 0) }}</div>
+  </div>
+  <div class="stat-tile">
+    <div class="kpi-label">待拍摄排期</div>
+    <div class="kpi-value">{{ status_counts.get('待拍摄', 0) }}</div>
+  </div>
+  <div class="stat-tile">
+    <div class="kpi-label">延期风险通告</div>
+    <div class="kpi-value is-accent">{{ status_counts.get('延期', 0) }}</div>
+  </div>
+</section>
+
+{# 快捷发布新通告 #}
+<section class="panel" style="margin-bottom:22px;">
+  <div class="panel-header" style="margin-bottom:14px;">
+    <h2 class="panel-title" style="font-size:17px;">发布片场拍摄通告</h2>
+    <span class="panel-meta">自动同步到对应短剧详情档案</span>
+  </div>
+  <form method="post" action="{{ url_for('pages.schedules_board') }}" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+    <select class="select" name="drama_id" required>
+      <option value="">选择所属短剧 *</option>
+      {% for d in dramas %}
+        <option value="{{ d.id }}">{{ d.drama_code }} · {{ d.title }}</option>
+      {% endfor %}
+    </select>
+    <input class="input mono" type="number" name="shoot_day" min="1" max="60" value="" placeholder="拍摄日序（如 1）*" title="拍摄日序（1~60）" required />
+    <input class="input mono" type="date" name="shoot_date" value="{{ today_str }}" required />
+    <input class="input" type="text" name="scene_range" placeholder="场次范围（如 01-16场）*" required />
+    <input class="input" type="text" name="location" placeholder="主要取景地 *" required />
+    <input class="input" type="text" name="lead_crew" placeholder="现场统筹 *" required />
+    <select class="select" name="status">
+      {% for st in statuses %}
+        <option value="{{ st }}">{{ st }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-primary btn-sm" type="submit">发布通告</button>
+  </form>
+</section>
+
+{# 筛选条 #}
+<form class="filter-bar" method="get" action="{{ url_for('pages.schedules_board') }}">
+  <select class="select" name="status" aria-label="按通告状态筛选">
+    <option value="">全部通告状态</option>
+    {% for st in statuses %}
+      <option value="{{ st }}" {% if current_status == st %}selected{% endif %}>{{ st }}</option>
+    {% endfor %}
+  </select>
+
+  <select class="select" name="drama_id" aria-label="按短剧筛选通告">
+    <option value="">全部关联短剧</option>
+    {% for d in dramas %}
+      <option value="{{ d.id }}" {% if current_drama_id == d.id %}selected{% endif %}>{{ d.drama_code }} · {{ d.title }}</option>
+    {% endfor %}
+  </select>
+
+  <button class="btn btn-primary btn-sm" type="submit">筛选通告</button>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.schedules_board') }}">查看全部</a>
+  <span class="mono text-muted" style="margin-left:auto;font-size:12.5px;">共显示 {{ schedules | length }} 条通告</span>
+</form>
+
+<div class="ledger-table-wrap">
+  <table class="ledger-table">
+    <thead>
+      <tr>
+        <th>日期 / 日序</th>
+        <th>所属短剧</th>
+        <th>场次范围</th>
+        <th>主要取景地</th>
+        <th>统筹与备注</th>
+        <th>实时状态切换</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for s in schedules %}
+      <tr>
+        <td class="mono">
+          <div>{{ s.shoot_date }}</div>
+          <div class="text-muted" style="font-size:11.5px;">DAY {{ "%02d"|format(s.shoot_day) }}</div>
+        </td>
+        <td>
+          <a href="{{ url_for('pages.drama_detail', drama_id=s.drama_id) }}" style="font-weight:600;">
+            {{ s.drama.title if s.drama else '' }}
+          </a>
+          <div class="mono text-muted" style="font-size:11.5px;">{{ s.drama.drama_code if s.drama else '' }}</div>
+        </td>
+        <td class="mono">{{ s.scene_range }}</td>
+        <td>{{ s.location }}</td>
+        <td>
+          <div>{{ s.lead_crew }}</div>
+          {% if s.notes %}<div class="text-muted" style="font-size:12px;">{{ s.notes }}</div>{% endif %}
+        </td>
+        <td>
+          <form method="post" action="{{ url_for('pages.schedule_change_status', schedule_id=s.id) }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}" />
+            <select class="select" name="status" style="padding:4px 8px;font-size:12px;" onchange="this.form.submit()">
+              {% for st in statuses %}
+                <option value="{{ st }}" {% if s.status == st %}selected{% endif %}>{{ st }}</option>
+              {% endfor %}
+            </select>
+          </form>
+        </td>
+        <td>
+          <form method="post" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+            <input type="hidden" name="next" value="{{ request.full_path }}" />
+            <button class="btn btn-ghost btn-sm text-accent" type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" style="text-align:center;padding:36px;" class="text-muted">当前筛选条件下暂无拍摄通告。</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

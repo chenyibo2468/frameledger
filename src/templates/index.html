@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% from "partials/cover_svg.html" import render_slate_cover %}
+
+{% block title %}片场总览 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+{% set k = summary.kpis %}
+{% set feat = summary.featured_drama %}
+
+{# 非对称杂志 Hero：左文大留白 + 右 9:16 头牌热剧打板卡 #}
+<section class="hero-editorial">
+  <div class="reveal-once">
+    <div class="hero-kicker">
+      <span class="hero-kicker-dot" aria-hidden="true"></span>
+      <span>红果微短剧工业化制片台账 · 实时直连 SQLite 关联库</span>
+    </div>
+    <h1 class="hero-headline">把每一部红果微短剧的通告、成本与分账装进同一本场记台账</h1>
+    <p class="hero-lead">
+      面向红果免费短剧爆发与广电分类分层审核精品化转型期，打通立项编号建档、7 至 12 天紧凑开机通告、六大科目预算红线核算，以及红果热度与净 ROI 多维复盘。
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="{{ url_for('pages.drama_create') }}">立项新短剧</a>
+      <a class="btn btn-secondary" href="{{ url_for('pages.analytics_dashboard') }}">进入五图数据洞察</a>
+      <a class="btn btn-ghost" href="{{ url_for('pages.dramas_list') }}">检索全部 {{ k.total_dramas }} 部片单</a>
+    </div>
+
+    <div class="kpi-ledger" aria-label="全库核心实时指标">
+      <div class="kpi-cell">
+        <div class="kpi-label">在库微短剧</div>
+        <div class="kpi-value">{{ k.total_dramas }}</div>
+        <div class="kpi-sub">在制/热播 {{ k.active_count }} · 拍摄中 {{ k.shooting_count }}</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">预算执行率</div>
+        <div class="kpi-value {% if k.over_budget_count > 0 %}is-accent{% endif %}">{{ "%.1f"|format(k.exec_rate) }}%</div>
+        <div class="kpi-sub">实支 {{ "%.1f"|format(k.total_actual) }} 万 · 超支 {{ k.over_budget_count }} 部</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">红果峰值热度</div>
+        <div class="kpi-value">{{ "{:,}".format(k.peak_heat) }}W</div>
+        <div class="kpi-sub">上线均值 {{ "{:,}".format(k.avg_heat) }} 万</div>
+      </div>
+      <div class="kpi-cell">
+        <div class="kpi-label">综合净 ROI</div>
+        <div class="kpi-value">{{ "%.2f"|format(k.avg_roi) }}x</div>
+        <div class="kpi-sub">累计分账 {{ "%.1f"|format(k.total_revenue) }} 万元</div>
+      </div>
+    </div>
+  </div>
+
+  {% if feat %}
+  <div class="featured-slate-wrap reveal-once reveal-delay-1">
+    <a class="featured-slate-card" href="{{ url_for('pages.drama_detail', drama_id=feat.id) }}">
+      {{ render_slate_cover(feat) }}
+      <div class="featured-slate-footer">
+        <div class="featured-slate-meta">
+          <span>当期头牌热剧 · {{ feat.studio.name if feat.studio else "" }}</span>
+          <span class="mono text-accent">查看档案</span>
+        </div>
+        <div class="featured-slate-metrics">
+          <div>
+            <span class="mini-metric-label">核定 / 实支</span>
+            <span class="mini-metric-val">{{ "%.0f"|format(feat.budget_planned) }}/{{ "%.0f"|format(feat.actual_cost) }}万</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">累计分账</span>
+            <span class="mini-metric-val text-positive">{{ "%.1f"|format(feat.revenue_actual) }}万</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">净 ROI</span>
+            <span class="mini-metric-val text-accent">{{ "%.2f"|format(feat.net_roi) }}x</span>
+          </div>
+        </div>
+      </div>
+    </a>
+  </div>
+  {% endif %}
+</section>
+
+{# 跟手读数柱状微条：悬停任意条柱即刻在顶部读出该剧热度与 ROI，点击直达详情 #}
+{% if summary.scrub_series %}
+{% set max_heat = (summary.scrub_series | map(attribute='heat') | max) or 1 %}
+{% set min_heat = (summary.scrub_series | map(attribute='heat') | min) or 0 %}
+{% set floor_heat = (min_heat * 0.72) %}
+{% set span_heat = (max_heat - floor_heat) if (max_heat > floor_heat) else 1 %}
+<section class="scrub-section" aria-label="上线热剧跟手热度微条">
+  <div class="scrub-card">
+    <div class="scrub-header">
+      <div>
+        <h2 class="scrub-readout-title" id="scrubTitle">{{ summary.scrub_series[0].title }}</h2>
+        <div class="scrub-readout-sub" id="scrubSub">滑动下方剧目热度条即时扫读单剧表现，点击任意条柱直达档案</div>
+      </div>
+      <div class="scrub-readout-nums">
+        <div>
+          <span class="mini-metric-label">红果峰值热度</span>
+          <span class="scrub-big-num" id="scrubHeat">{{ summary.scrub_series[0].heat }} 万</span>
+        </div>
+        <div>
+          <span class="mini-metric-label">累计分账</span>
+          <span class="mini-metric-val" style="font-size:20px;" id="scrubRev">{{ summary.scrub_series[0].revenue }} 万</span>
+        </div>
+        <div>
+          <span class="mini-metric-label">净 ROI</span>
+          <span class="mini-metric-val text-positive" style="font-size:20px;" id="scrubRoi">{{ summary.scrub_series[0].roi }}x</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="scrub-bars" id="scrubBars">
+      {% for item in summary.scrub_series %}
+      {% set pct = (24 + ((item.heat - floor_heat) / span_heat) * 76) | round | int %}
+      <a class="scrub-bar-item {% if loop.first %}is-active{% endif %}"
+         href="{{ url_for('pages.drama_detail', drama_id=item.id) }}"
+         data-code="{{ item.code }}"
+         data-title="{{ item.title }}"
+         data-genre="{{ item.genre }}"
+         data-heat="{{ item.heat }}"
+         data-roi="{{ item.roi }}"
+         data-budget="{{ item.budget }}"
+         data-actual="{{ item.actual }}"
+         data-revenue="{{ item.revenue }}">
+        <span class="scrub-bar-fill" style="height: {{ pct if pct <= 100 else 100 }}%;"></span>
+        <span class="scrub-bar-code">{{ item.code[-2:] }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
+
+{# 精选在制与热播片单（限 6 部，保持克制留白） #}
+<section class="section-block">
+  <div class="section-head">
+    <h2 class="section-title">在制推进与红果热播精选</h2>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.dramas_list') }}">打开完整片单台账</a>
+  </div>
+  <div class="drama-grid">
+    {% for d in summary.spotlight %}
+    <a class="drama-card" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">
+      <div class="drama-thumb">{{ render_slate_cover(d, compact=True) }}</div>
+      <div class="drama-card-body">
+        <div class="drama-card-top">
+          <span class="drama-code">{{ d.drama_code }}</span>
+          <span class="badge {% if d.stage == '红果热播' %}badge-accent{% elif d.stage == '开机拍摄' %}badge-warning{% elif d.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
+            <span class="badge-dot"></span>{{ d.stage }}
+          </span>
+        </div>
+        <h3 class="drama-card-title" title="{{ d.title }}">{{ d.title }}</h3>
+        <div class="drama-card-sub">{{ d.genre }} · {{ d.channel }} · {{ d.studio.name if d.studio else "" }}</div>
+        <div class="drama-card-stats">
+          <div>
+            <span class="mini-metric-label">预算/实支</span>
+            <span class="mini-metric-val {% if d.is_over_budget %}text-accent{% endif %}">{{ "%.0f"|format(d.budget_planned) }}/{{ "%.0f"|format(d.actual_cost) }}万</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">红果热度</span>
+            <span class="mini-metric-val">{{ d.hongguo_heat ~ 'W' if d.hongguo_heat else '待上线' }}</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">净 ROI</span>
+            <span class="mini-metric-val {% if d.net_roi >= 2.5 %}text-positive{% endif %}">{{ "%.2f"|format(d.net_roi) ~ 'x' if d.net_roi else '--' }}</span>
+          </div>
+        </div>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}
