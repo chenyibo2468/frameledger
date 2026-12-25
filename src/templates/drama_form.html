@@ -6,7 +6,7 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">{{ '立项新建红果微短剧' if mode == 'create' else '编辑短剧档案：' ~ drama.title }}</h1>
-    <p class="page-desc">录入或调整剧目基础档案、承制厂牌、核定预算与红果上线分账指标；右侧将同步预览 9:16 竖屏场记打板封面。</p>
+    <p class="page-desc">录入或调整剧目基础档案、承制厂牌、核定预算与红果上线分账指标，同步预览 9:16 竖屏场记打板封面。</p>
   </div>
   <a class="btn btn-secondary btn-sm"
      href="{{ url_for('pages.dramas_list') if mode == 'create' else url_for('pages.drama_detail', drama_id=drama.id) }}">
@@ -16,7 +16,8 @@
 
 <div class="form-workbench">
   <form id="dramaEditorForm" class="panel" method="post" novalidate>
-    <div id="clientFormError" class="flash-item flash-error" style="display:none;margin-bottom:16px;"></div>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div id="clientFormError" role="alert" class="flash-item flash-error" style="display:none;margin-bottom:16px;"></div>
 
     <div class="form-grid">
       <div class="form-field">
@@ -86,6 +87,28 @@
       </div>
 
       <div class="form-field">
+        <label class="form-label" for="min_episode_seconds">单集最短时长（秒） · 提审须满 60 秒</label>
+        <input class="input mono {{ 'is-invalid' if error_field == 'min_episode_seconds' }}" aria-describedby="durationHint" id="min_episode_seconds" name="min_episode_seconds" type="number" min="15" max="600"
+               value="{{ form_data.get('min_episode_seconds', 75) }}" required>
+        <small id="durationHint" role="status" class="text-accent" hidden>低于 12 月 1 日平台 60 秒提审红线，入库后将标记为提审阻断</small>
+      </div>
+      <div class="form-field">
+        <label class="form-label" for="has_ai_content">AI 生成内容声明</label>
+        <select class="select" id="has_ai_content" name="has_ai_content">
+          <option value="0">不含 AI 生成内容</option>
+          <option value="1" {% if form_data.get('has_ai_content') in (true, '1') %}selected{% endif %}>含 AI 生成内容 · 须核验四项证明</option>
+        </select>
+      </div>
+
+      <div class="form-field is-full">
+        <label class="form-label" for="is_special">备案题材属性</label>
+        <select class="select" id="is_special" name="is_special">
+          <option value="0">一般题材 · 按投资额度分级</option>
+          <option value="1" {% if form_data.get('is_special') in (true, '1') %}selected{% endif %}>特殊题材 · 一类重点提级</option>
+        </select>
+      </div>
+
+      <div class="form-field">
         <label class="form-label" for="start_date">计划/实际开机日期 *</label>
         <input class="input mono" id="start_date" name="start_date" type="date" required
                value="{{ form_data.get('start_date', '') }}" />
@@ -113,7 +136,11 @@
       <div class="form-field">
         <label class="form-label" for="revenue_actual">累计分账收入（万元）</label>
         <input class="input mono" id="revenue_actual" name="revenue_actual" type="number" step="0.01" min="0"
-               value="{{ form_data.get('revenue_actual', '0.0') }}" />
+               {% if drama and drama.revenue_entries %}readonly value="{{ '%.2f'|format(drama.revenue_actual) }}"
+               {% else %}value="{{ form_data.get('revenue_actual', '0.0') }}"{% endif %} />
+        {% if drama and drama.revenue_entries %}
+        <a class="form-hint text-positive" href="{{ url_for('pages.drama_detail', drama_id=drama.id, _anchor='revenue-panel') }}">分账总额由回款流水自动汇总，请在单剧档案页增删明细</a>
+        {% endif %}
       </div>
 
       <div class="form-field">
@@ -143,28 +170,16 @@
   </form>
 
   {# 右侧 9:16 竖屏打板封面实时预览 #}
-  <aside class="panel" style="position:sticky;top:84px;">
+  <aside class="panel preview-panel">
     <div class="panel-header" style="margin-bottom:14px;">
       <h2 class="panel-title" style="font-size:16px;">9:16 打板封面实时预览</h2>
       <span class="panel-meta">随输入即时更新</span>
     </div>
     <div style="border-radius:10px;overflow:hidden;border:1px solid var(--border-strong);box-shadow:var(--shadow-poster);">
-      <svg class="slate-poster-svg" viewBox="0 0 270 380" xmlns="http://www.w3.org/2000/svg">
-        <rect id="pvBg" width="270" height="380" fill="#241312" />
-        <rect id="pvAccentBar" x="0" y="0" width="270" height="26" fill="#C83226" opacity="0.88" />
-        <circle id="pvAccentRing" cx="206" cy="134" r="74" fill="none" stroke="#C83226" stroke-opacity="0.45" stroke-width="1.5" />
-        <path d="M22 50 L36 50 M22 50 L22 64 M248 50 L234 50 M248 50 L248 64 M22 356 L36 356 M22 356 L22 342 M248 356 L234 356 M248 356 L248 342"
-              stroke="#F4F1EA" stroke-opacity="0.38" stroke-width="1.4" fill="none" />
-        <text id="pvCode" x="26" y="64" fill="#E6B8A2" font-family="Consolas, monospace" font-size="11.5" letter-spacing="1.4">HG-2026-XX</text>
-        <text x="244" y="64" text-anchor="end" fill="#F4F1EA" fill-opacity="0.55" font-family="Consolas, monospace" font-size="10.5">9:16 SLATE</text>
-        <rect x="26" y="186" width="3.5" height="82" rx="1.75" fill="#C83226" id="pvVerticalRule" />
-        <text id="pvTitle1" x="40" y="214" fill="#FBF9F5" font-family="Noto Serif SC, Songti SC, serif" font-size="22" font-weight="700">未命名红果微短剧</text>
-        <text id="pvTitle2" x="40" y="246" fill="#E6B8A2" font-family="Noto Serif SC, Songti SC, serif" font-size="19" font-weight="600"></text>
-        <text id="pvMeta" x="40" y="284" fill="#F4F1EA" fill-opacity="0.72" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12">甜宠 · 女频 · 80 集</text>
-        <text id="pvStage" x="28" y="330" fill="#E6B8A2" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="12">筹备立项</text>
-      </svg>
+      {% from 'partials/cover_svg.html' import render_slate_cover %}
+      <div id="slatePreview" data-palettes='{{ cover_palettes|tojson }}'>{{ render_slate_cover(form_data) }}</div>
     </div>
-    <p class="form-hint" style="margin:12px 0 0;">封面采用确定性矢量生成技术，无需上传外部图片即可保持视觉风格统一且永不断链。</p>
+    <p class="form-hint" style="margin:12px 0 0;">片名最多显示两行，底部标注单集最短时长与 AI 声明。</p>
   </aside>
 </div>
 {% endblock %}

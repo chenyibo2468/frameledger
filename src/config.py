@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -30,7 +31,7 @@ def _resolve_database_uri() -> str:
 class Config:
     """默认运行配置。"""
 
-    SECRET_KEY = os.getenv("SECRET_KEY", "frameledger-local-dev-session-token")
+    SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
     SQLALCHEMY_DATABASE_URI = _resolve_database_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JSON_AS_ASCII = False

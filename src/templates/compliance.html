@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% from "partials/audit.html" import checks_view, status_badge, readiness, proof_progress %}
+{% block title %}合规审核 · 帧序 FrameLedger{% endblock %}
+
+{% macro edit_button(row, alert=false) %}
+<button type="button" class="btn btn-sm {{ 'btn-danger-outline' if alert else 'btn-secondary' }}"
+        data-audit='{{ row|tojson }}' data-update-url="{{ url_for('pages.compliance_update', drama_id=row.drama_id) }}"
+        aria-haspopup="dialog" aria-label="审核《{{ row.drama_title }}》">
+  {% if alert %}{{ row.drama_title }} · {{ '%.2f'|format(row.actual_cost) }} 万 →{% else %}编辑审核{% endif %}
+</button>
+{% endmacro %}
+
+{% block content %}
+<div class="page-header audit-heading">
+  <div>
+    <h1 class="page-title">合规审核</h1>
+    <p class="page-desc">真人微短剧按核定预算与累计实支中的较高金额分级，特殊题材直接列入一类。</p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.analytics_dashboard') }}#complianceChartPanel">查看厂牌分布</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_compliance_csv') }}{% if request.args %}?{{ request.args|urlencode }}{% endif %}">导出合规 CSV</a>
+  </div>
+</div>
+
+<section class="kpi-ledger audit-kpis" aria-label="全库合规指标">
+  <div class="kpi-cell">
+    <div class="kpi-label">合规通过率</div>
+    <div class="kpi-value">{{ '%.1f'|format(summary.pass_rate) }}%</div>
+    <div class="kpi-sub">{{ summary.approved }} 部通过 / 全库 {{ summary.total }} 部</div>
+  </div>
+  <div class="kpi-cell">
+    <div class="kpi-label">12 月 1 日新规提审就绪率</div>
+    <div class="kpi-value">{{ '%.1f'|format(summary.ready_rate) }}%</div>
+    <div class="kpi-sub">不足 60 秒 {{ summary.duration_failed }} 部，AI 缺证 {{ summary.ai_missing_proof }} 部</div>
+  </div>
+  <div class="kpi-cell">
+    <div class="kpi-label">100 万越线提级预警</div>
+    <div class="kpi-value {{ 'is-accent' if summary.escalated_100 }}">{{ summary.escalated_100 }}</div>
+    <div class="kpi-sub">三类立项 · 实支 ≥ 100 万</div>
+  </div>
+  <div class="kpi-cell">
+    <div class="kpi-label">4 项专项整治全检达标率</div>
+    <div class="kpi-value">{{ '%.1f'|format(summary.all_checked_rate) }}%</div>
+    <div class="kpi-sub">{{ summary.all_checked }} 部达标 · {{ summary.total - summary.all_checked }} 部未达标</div>
+  </div>
+</section>
+
+{% if alerts or blocked_alerts %}
+<aside class="audit-alert" aria-label="越线提级预警">
+  <div>
+    <a href="{{ url_for('pages.compliance', warning=1, _anchor='auditLedger') }}"><strong>越线提级预警 · {{ alerts|length }} 部</strong></a>
+    <div class="kpi-sub">全库 {{ summary.ready }} 部就绪，{{ summary.rectify }} 部需整改。各类阻断可能重叠。</div>
+  </div>
+  {% for row in alerts[:1] %}{{ edit_button(row, true) }}{% endfor %}
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compliance', blocked=1, _anchor='auditLedger') }}">查看提审阻断 {{ summary.blocked }} 部</a>
+</aside>
+{% endif %}
+
+<div class="panel-header" id="auditLedger">
+  <h2 class="panel-title">合规台账 <span class="panel-meta">共 {{ items|length }} 部</span></h2>
+  <span class="panel-meta">一般题材　不足 100 万平台自审 · 100 万起省局审核 · 300 万起重点提级</span>
+</div>
+<form class="filter-bar audit-filters" method="get" action="{{ url_for('pages.compliance') }}">
+  <input class="input filter-search" name="q" type="search" placeholder="剧名、剧目编号、备案号或责任人" aria-label="搜索合规档案" value="{{ request.args.get('q', '') }}">
+  <select class="select" name="status" aria-label="审核状态">
+    <option value="">全部审核状态</option>
+    {% for status in statuses %}
+    <option {% if request.args.get('status') == status %}selected{% endif %}>{{ status }}</option>
+    {% endfor %}
+  </select>
+  <select class="select" name="tier" aria-label="当前监管层级">
+    <option value="">全部监管层级</option>
+    {% for tier in tiers %}
+    <option {% if request.args.get('tier') == tier %}selected{% endif %}>{{ tier }}</option>
+    {% endfor %}
+  </select>
+  <label><input type="checkbox" name="warning" value="1" {% if request.args.get('warning') == '1' %}checked{% endif %}>仅看越线</label>
+  <label><input type="checkbox" name="rectify" value="1" {% if request.args.get('rectify') == '1' %}checked{% endif %}>仅看整改</label>
+  <label><input type="checkbox" name="blocked" value="1" {% if request.args.get('blocked') == '1' %}checked{% endif %}>仅看提审阻断</label>
+  <label><input type="checkbox" name="ai_only" value="1" {% if request.args.get('ai_only') == '1' %}checked{% endif %}>仅看 AI 剧</label>
+  <button type="submit" class="btn btn-primary btn-sm">筛选</button>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.compliance') }}">重置</a>
+
+</form>
+
+<div class="ledger-table-wrap">
+  <table class="ledger-table audit-table">
+    <thead><tr>
+      <th>剧目 / 编号</th><th>备案号 / 责任人</th><th>立项分级 / 预算</th><th>当前分级 / 实支</th>
+      <th>专项核验<span class="audit-key">低俗 · 长者 · 未成年 · 沉迷</span></th><th>单集 / AI 证明</th><th>审核状态</th><th>操作</th>
+    </tr></thead>
+    <tbody>
+      {% for row in items %}
+      <tr>
+        <td><a href="{{ url_for('pages.drama_detail', drama_id=row.drama_id) }}">{{ row.drama_title }}</a>
+          <small class="mono">{{ row.drama_code }}{% if row.is_special %} · 特殊题材{% endif %}</small></td>
+        <td><span class="mono">{{ row.filing_code }}</span><small>{{ row.reviewer }}</small></td>
+        <td>{{ row.planned_tier }}<small class="mono">{{ '%.2f'|format(row.budget_planned) }} 万</small></td>
+        <td class="{{ 'text-accent' if row.tier_escalation_warning }}">{{ row.current_tier }}
+          <small class="mono">{{ '%.2f'|format(row.actual_cost) }} 万{% if row.tier_escalation_warning %} <strong class="text-accent">↑ 提级</strong>{% endif %}</small></td>
+        <td>{{ checks_view(row, checks) }}</td>
+        <td><span class="{{ 'text-accent' if row.min_episode_seconds < 60 }}">{{ row.min_episode_seconds }} 秒</span>
+          <small>{{ proof_progress(row) }}</small></td>
+        <td>{{ status_badge(row.audit_status) }}{{ readiness(row) }}</td>
+        <td>{{ edit_button(row) }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="8">暂无符合条件的剧目。<a class="text-accent" href="{{ url_for('pages.compliance') }}">清除筛选</a></td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<dialog class="modal-dialog audit-dialog" id="auditDialog" aria-labelledby="auditTitle">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="panel-header">
+      <h2 class="panel-title" id="auditTitle"></h2>
+      <button type="button" class="btn btn-ghost" data-dismiss aria-label="关闭弹窗">✕</button>
+    </div>
+    <p class="text-accent" id="auditWarning"></p>
+    <div class="form-grid">
+      <label class="form-field is-full"><span class="form-label">备案号 / 平台上线编号</span>
+        <input class="input" name="filing_code" required maxlength="48" placeholder="未备案请填待申领">
+      </label>
+      <label class="form-field"><span class="form-label">审核状态</span>
+        <select class="select" name="audit_status" required>
+          <option value="" disabled>请选择本次审核结果</option>
+          {% for status in statuses %}<option>{{ status }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="form-field"><span class="form-label">审核责任人</span>
+        <input class="input" name="reviewer" maxlength="60" required>
+      </label>
+      <fieldset class="form-field is-full">
+        <legend class="form-label">专项核验 · 勾选表示达标</legend>
+        {% for field, label in checks.items() %}
+        <label><input type="checkbox" name="{{ field }}" value="1">{{ label }}</label>
+        {% endfor %}
+      </fieldset>
+      <p id="aiExempt" class="form-field is-full kpi-sub">本剧未声明 AI 内容，无需提交 AI 证明</p>
+      <fieldset id="aiProofs" class="form-field is-full">
+        <legend class="form-label">AI 制作证明 · 含 AI 生成内容时须全部核验</legend>
+        {% for field, label in proofs.items() %}
+        <label><input type="checkbox" name="{{ field }}" value="1">{{ label }}</label>
+        {% endfor %}
+      <label class="form-field"><span class="form-label">AI 证明材料归档编号或说明</span>
+        <input class="input" name="ai_proof_ref" maxlength="80">
+      </label>
+      </fieldset>
+      <label class="form-field is-full"><span class="form-label">审查意见 / 整改要求</span>
+        <textarea class="textarea" rows="4" name="review_notes"></textarea>
+      </label>
+    </div>
+    <div class="audit-actions">
+      <button type="button" class="btn btn-ghost" data-dismiss>取消</button>
+      <button type="submit" class="btn btn-primary">保存审核</button>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/compliance.js') }}"></script>
+{% endblock %}

@@ -1,11 +1,11 @@
 -- ============================================================================
 -- 《帧序 · FrameLedger》红果微短剧全周期制片与分账洞察系统
--- 合规原创仿真演示数据集（10 家厂牌 · 28 部红果微短剧 · 96 条通告 · 140 条成本流水）
+-- 合规原创仿真演示数据集（10 家厂牌 · 28 部红果微短剧 · 102 条通告 · 156 条成本流水 · 28 条合规档案 · 66 笔回款 · 28 条变更审计）
 -- 说明：基于微短剧行业公开体量与制片成本口径原创构造，不含任何真实个人隐私或商业机密。
 -- ============================================================================
 
 PRAGMA foreign_keys = ON;
-BEGIN TRANSACTION;
+SAVEPOINT seed_data;
 
 -- ----------------------------------------------------------------------------
 -- 1. 承制厂牌与主创团队 (studios: 10 条)
@@ -74,12 +74,12 @@ INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, locat
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (4, 9, '2026-04-26', '69-92场', '五星酒店宴会厅实景', '吴执行', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 1, '2026-05-03', '01-22场', '姑苏老宅天井雨景棚', '何统筹', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 4, '2026-05-06', '23-48场', '复古档案室与审讯棚', '赵场记', '已杀青', '中段主线剧情高密拍摄收工');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 7, '2026-05-09', '49-68场', '城郊旧仓库夜戏外景', '吴执行', '延期', '当时因外景转场降雨延期半日补拍');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 9, '2026-05-11', '69-68场', '民国老火车站2号月台', '林场记', '已杀青', '大结局双版本收尾杀青，顺利交片');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 7, '2026-05-09', '49-58场', '城郊旧仓库夜戏外景', '吴执行', '延期', '当时因外景转场降雨延期半日补拍');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (5, 9, '2026-05-11', '59-68场', '民国老火车站2号月台', '林场记', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 1, '2026-05-16', '01-22场', '高端精品酒店大堂', '赵场记', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 4, '2026-05-19', '23-48场', '科技园区开放办公区', '吴执行', '已杀青', '中段主线剧情高密拍摄收工');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 7, '2026-05-22', '49-68场', '金融街律所会议室', '林场记', '已杀青', '关键情绪爆发戏高效过审');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 9, '2026-05-24', '69-64场', '传媒中心演播厅外景', '周统筹', '已杀青', '大结局双版本收尾杀青，顺利交片');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 7, '2026-05-22', '49-56场', '金融街律所会议室', '林场记', '已杀青', '关键情绪爆发戏高效过审');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (6, 9, '2026-05-24', '57-64场', '传媒中心演播厅外景', '周统筹', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (7, 1, '2026-06-02', '01-22场', '老洋房精品咖啡馆', '吴执行', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (7, 4, '2026-06-05', '23-48场', '海滨玻璃书屋实景', '林场记', '已杀青', '中段主线剧情高密拍摄收工');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (7, 7, '2026-06-08', '49-68场', '现代轻奢样板间B棚', '周统筹', '已杀青', '关键情绪爆发戏高效过审');
@@ -102,8 +102,8 @@ INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, locat
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (11, 9, '2026-08-13', '69-70场', '复古档案室与审讯棚', '赵场记', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 1, '2026-08-18', '01-22场', '金融街律所会议室', '唐副导', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 4, '2026-08-21', '23-48场', '传媒中心演播厅外景', '何统筹', '已杀青', '中段主线剧情高密拍摄收工');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 7, '2026-08-24', '49-68场', '高端精品酒店大堂', '赵场记', '延期', '当时因外景转场降雨延期半日补拍');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 9, '2026-08-26', '69-60场', '科技园区开放办公区', '吴执行', '已杀青', '大结局双版本收尾杀青，顺利交片');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 7, '2026-08-24', '49-54场', '高端精品酒店大堂', '赵场记', '延期', '当时因外景转场降雨延期半日补拍');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (12, 9, '2026-08-26', '55-60场', '科技园区开放办公区', '吴执行', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (13, 1, '2026-09-02', '01-22场', '秦王宫大殿西侧棚', '何统筹', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (13, 4, '2026-09-05', '23-48场', '江南水乡夜戏外景', '赵场记', '已杀青', '中段主线剧情高密拍摄收工');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (13, 7, '2026-09-08', '49-68场', '春秋唐园御书房实景', '吴执行', '已杀青', '关键情绪爆发戏高效过审');
@@ -118,8 +118,8 @@ INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, locat
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (15, 9, '2026-10-04', '69-88场', '现代科创产业园中庭', '许执导', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 1, '2026-10-08', '01-22场', '民国老火车站2号月台', '林场记', '已杀青', '黄金前三集重点机位一次过');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 4, '2026-10-11', '23-48场', '姑苏老宅天井雨景棚', '周统筹', '已杀青', '中段主线剧情高密拍摄收工');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 7, '2026-10-14', '49-68场', '复古档案室与审讯棚', '许执导', '延期', '当时因外景转场降雨延期半日补拍');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 9, '2026-10-16', '69-66场', '城郊旧仓库夜戏外景', '陈制片', '已杀青', '大结局双版本收尾杀青，顺利交片');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 7, '2026-10-14', '49-57场', '复古档案室与审讯棚', '许执导', '延期', '当时因外景转场降雨延期半日补拍');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (16, 9, '2026-10-16', '58-66场', '城郊旧仓库夜戏外景', '陈制片', '已杀青', '大结局双版本收尾杀青，顺利交片');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (17, 1, '2026-10-19', '01-26场', '八零年代红砖商业街', '周统筹', '已杀青', '首日开机顺利，服化道验收达标');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (17, 5, '2026-10-23', '27-56场', '老纺织厂大礼堂实景', '许执导', '已杀青', '多线对手戏按日通告准点完成');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (17, 8, '2026-10-26', '57-74场', '城郊供销社复原棚', '陈制片', '已杀青', '全剧准期杀青并进入粗剪流程');
@@ -155,7 +155,7 @@ INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, locat
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (27, 1, '2026-12-19', '01-16场', '科技园区开放办公区', '陈制片', '已杀青', '定妆开机大吉，主场景日戏顺利收工');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (27, 3, '2026-12-21', '17-34场', '金融街律所会议室', '唐副导', '已杀青', '核心冲突对手戏完成，双机位效率达标');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (27, 5, '2026-12-23', '35-52场', '传媒中心演播厅外景', '何统筹', '拍摄中', '夜戏转场密集，灯光组加班保障进度');
-INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (27, 7, '2026-12-25', '53-70场', '高端精品酒店大堂', '赵场记', '延期', '受外景天气/场地协调影响微调排期');
+INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (27, 7, '2026-12-25', '53-68场', '高端精品酒店大堂', '赵场记', '延期', '受外景天气/场地协调影响微调排期');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (28, 1, '2027-01-05', '01-18场', '海滨玻璃书屋实景', '唐副导', '待拍摄', '开机筹备首日通告，待确认最终置景清单');
 INSERT INTO shoot_schedules (drama_id, shoot_day, shoot_date, scene_range, location, lead_crew, status, notes) VALUES (28, 4, '2027-01-08', '19-40场', '现代轻奢样板间B棚', '何统筹', '待拍摄', '主场景连拍计划，预留替补室内棚');
 
@@ -319,5 +319,156 @@ INSERT INTO budget_entries (drama_id, category, planned_amount, actual_amount, s
 INSERT INTO budget_entries (drama_id, category, planned_amount, actual_amount, spent_date, handler, voucher_note) VALUES (28, '剧本版权', 5.72, 3.35, '2027-01-02', '周经理', 'HG-2026-28-剧本核算单#281');
 INSERT INTO budget_entries (drama_id, category, planned_amount, actual_amount, spent_date, handler, voucher_note) VALUES (28, '主演片酬', 12.32, 7.21, '2027-01-06', '林助理', 'HG-2026-28-主演核算单#282');
 
-COMMIT;
--- 数据统计：studios=10, dramas=28, shoot_schedules=102, budget_entries=156
+-- 5. 合规备案（演示编号）。由主创确认涉及司法、公安的特殊题材。
+UPDATE dramas SET is_special = 1 WHERE id IN (18, 23);
+INSERT INTO compliance_audits
+    (drama_id, filing_code, planned_tier, audit_status, check_anti_vulgar,
+     check_elder_friendly, check_minor_safe, check_no_addiction, reviewer, review_notes)
+VALUES
+ (1,'HG-FIL-2026-001','三类-平台自审','审定通过',1,1,1,1,'许知秋','架空朝代声明已添加，复核片头及全季字幕通过。'),
+ (2,'HG-FIL-2026-002','三类-平台自审','审定通过',1,1,1,1,'沈舟','食堂老职工形象正面，年代道具与广告素材复核通过。'),
+ (3,'HG-FIL-2026-003','三类-平台自审','审定通过',1,1,1,1,'叶宁','观测站取景授权已归档，宣传片与成片一致。'),
+ (4,'HG-FIL-2026-004','三类-平台自审','审定通过',1,1,1,1,'陆珊','已去除暗示稳赚的投资话术，终版通过。'),
+ (5,'HG-FIL-2026-005','三类-平台自审','审定通过',1,1,1,1,'沈舟','当铺单元惊悚镜头已缩短，青少年版预告通过。'),
+ (6,'HG-FIL-2026-006','三类-平台自审','审定通过',1,1,1,1,'许知秋','涉事企业名称已虚构，公关案例核验完成。'),
+ (7,'HG-FIL-2026-007','三类-平台自审','审定通过',1,1,1,1,'叶宁','主海报改用古籍修复场景，去除豪门炫富文案。'),
+ (8,'HG-FIL-2026-008','三类-平台自审','审定通过',1,1,1,1,'陆珊','复核职场逆袭线，已删奢侈品价格特写。'),
+ (9,'HG-FIL-2026-009','三类-平台自审','省局复审',1,1,1,1,'许知秋','结算实支 101.69 万，触发提级复审。已补送决算单，复审前暂缓二轮投放。'),
+ (10,'HG-FIL-2026-010','三类-平台自审','审定通过',1,1,1,1,'叶宁','相亲桥段尊重当事人意愿，未见贬损老年人情节。'),
+ (11,'HG-FIL-2026-011','三类-平台自审','审定通过',1,1,1,1,'沈舟','心理推理场景已补充虚构提示，片尾引导语通过。'),
+ (12,'HG-FIL-2026-012','三类-平台自审','审定通过',1,1,1,1,'陆珊','酒店住客信息已遮挡，复核投放版通过。'),
+ (13,'HG-FIL-2026-013','三类-平台自审','审定通过',1,1,1,1,'许知秋','织造工艺镜头及商战宣传切片抽检通过。'),
+ (14,'HG-FIL-2026-014','三类-平台自审','审定通过',1,1,1,1,'叶宁','已替换霸总逼婚式标题，保留女主自主择业情节。'),
+ (15,'HG-FIL-2026-015','三类-平台自审','审定通过',1,1,1,1,'沈舟','老匠人传承主线完整，瓷窑操作警示已补。'),
+ (16,'HG-FIL-2026-016','三类-平台自审','审定通过',1,1,1,1,'沈舟','列车危险动作无模仿指引，预告片复核通过。'),
+ (17,'HG-FIL-2026-017','三类-平台自审','审定通过',1,1,1,1,'陆珊','修表师傅与街坊互助情节通过专项复核。'),
+ (18,'HG-FIL-2026-018','一类-重点提级','审定通过',1,1,1,1,'许知秋','司法题材已提级，庭审场景及发行许可材料归档。'),
+ (19,'HG-FIL-2026-019','三类-平台自审','审定通过',1,1,1,1,'叶宁','御膳房烹饪片段无浪费食材导向，素材核验通过。'),
+ (20,'HG-FIL-2026-020','三类-平台自审','平台初审',1,1,1,1,'陆珊','待比对实验室画面与投放素材中的技术术语。'),
+ (21,'HG-FIL-2026-021','三类-平台自审','需整改',1,1,0,0,'沈舟','撤换含血腥特写的开屏素材，删除倒计时催看及强制连播引导。'),
+ (22,'HG-FIL-2026-022','三类-平台自审','平台初审',1,1,1,1,'叶宁','核对民宿场景新剪版与备案梗概。'),
+ (23,'HG-FIL-2026-023','一类-重点提级','省局复审',1,1,1,1,'许知秋','公安题材已提级，补送刑侦细节修改对照表。'),
+ (24,'待申领','三类-平台自审','需整改',0,0,1,1,'叶宁','删除首富炫富羞辱桥段，重剪煽动代际对立的养老争执，突出长者自主选择。'),
+ (25,'待申领','三类-平台自审','平台初审',1,1,1,1,'沈舟','剧本初审中，待补除夕灯会夜戏安全提示。'),
+ (26,'待申领','三类-平台自审','待自检',1,1,1,1,'陆珊','待制片组提交供销社样片和商品标识清单。'),
+ (27,'待申领','三类-平台自审','待自检',1,1,1,1,'许知秋','待核对尽调底稿虚构处理和个人信息遮挡。'),
+ (28,'待申领','三类-平台自审','待自检',1,1,1,1,'叶宁','开机前核对语音直播打赏与未成年人保护提示。');
+
+-- 分账回款按剧目分期登记，同月可分别结算保底与广告款。
+INSERT INTO revenue_entries (drama_id, settlement_month, channel_type, amount, status, settled_date, handler, voucher_note) VALUES
+ (1,'2026-04','保底买断',196.66,'已到账','2026-04-16','罗文静','HG-2604-01-01'),
+ (1,'2026-05','IAA广告分账',69.70,'已到账','2026-05-14','罗文静','HG-2605-01-02'),
+ (1,'2026-06','阶梯激励',64.52,'已到账','2026-06-14','罗文静','HG-2606-01-03'),
+ (1,'2026-07','版权二轮',37.62,'已到账','2026-07-19','罗文静','HG-2607-01-04'),
+ (2,'2026-04','保底买断',128.41,'已到账','2026-04-30','唐晓宁','HG-2604-02-01'),
+ (2,'2026-05','IAA广告分账',80.68,'已到账','2026-05-28','唐晓宁','HG-2605-02-02'),
+ (2,'2026-06','阶梯激励',28.81,'已到账','2026-06-28','唐晓宁','HG-2606-02-03'),
+ (2,'2026-08','版权二轮',36.10,'已到账','2026-08-02','唐晓宁','HG-2608-02-04'),
+ (3,'2026-05','IAA广告分账',95.78,'已到账','2026-05-14','陈雨','HG-2605-03-01'),
+ (3,'2026-06','IAA广告分账',57.46,'已到账','2026-06-11','陈雨','HG-2606-03-02'),
+ (3,'2026-07','版权二轮',26.88,'已到账','2026-07-12','陈雨','HG-2607-03-03'),
+ (3,'2026-08','版权二轮',16.28,'已到账','2026-08-16','陈雨','HG-2608-03-04'),
+ (4,'2026-05','保底买断',115.28,'已到账','2026-05-28','宋扬','HG-2605-04-01'),
+ (4,'2026-06','IAA广告分账',56.77,'已到账','2026-06-25','宋扬','HG-2606-04-02'),
+ (4,'2026-07','阶梯激励',29.04,'已到账','2026-07-26','宋扬','HG-2607-04-03'),
+ (4,'2026-08','版权二轮',40.71,'已到账','2026-08-30','宋扬','HG-2608-04-04'),
+ (5,'2026-06','保底买断',158.07,'已到账','2026-06-12','何嘉','HG-2606-05-01'),
+ (5,'2026-07','IAA广告分账',70.18,'已到账','2026-07-10','何嘉','HG-2607-05-02'),
+ (5,'2026-08','阶梯激励',31.30,'已到账','2026-08-10','何嘉','HG-2608-05-03'),
+ (5,'2026-09','版权二轮',45.65,'已到账','2026-09-14','何嘉','HG-2609-05-04'),
+ (6,'2026-06','IAA广告分账',66.07,'已到账','2026-06-25','沈佳','HG-2606-06-01'),
+ (6,'2026-07','IAA广告分账',30.41,'已到账','2026-07-23','沈佳','HG-2607-06-02'),
+ (6,'2026-08','版权二轮',10.34,'已到账','2026-08-23','沈佳','HG-2608-06-03'),
+ (6,'2026-09','版权二轮',11.78,'已到账','2026-09-27','沈佳','HG-2609-06-04'),
+ (7,'2026-07','保底买断',147.17,'已到账','2026-07-12','罗文静','HG-2607-07-01'),
+ (7,'2026-08','IAA广告分账',110.76,'已到账','2026-08-08','罗文静','HG-2608-07-02'),
+ (7,'2026-09','阶梯激励',84.07,'已到账','2026-09-06','罗文静','HG-2609-07-03'),
+ (8,'2026-07','保底买断',33.55,'已到账','2026-07-26','唐晓宁','HG-2607-08-01'),
+ (8,'2026-08','IAA广告分账',15.17,'已到账','2026-08-22','唐晓宁','HG-2608-08-02'),
+ (8,'2026-09','阶梯激励',12.78,'已到账','2026-09-20','唐晓宁','HG-2609-08-03'),
+ (9,'2026-08','IAA广告分账',169.13,'已到账','2026-08-17','陈雨','HG-2608-09-01'),
+ (9,'2026-09','IAA广告分账',103.34,'已到账','2026-09-13','陈雨','HG-2609-09-02'),
+ (9,'2026-10','版权二轮',140.13,'已到账','2026-10-12','陈雨','HG-2610-09-03'),
+ (10,'2026-08','保底买断',127.51,'已到账','2026-08-30','宋扬','HG-2608-10-01'),
+ (10,'2026-09','IAA广告分账',39.16,'已到账','2026-09-26','宋扬','HG-2609-10-02'),
+ (10,'2026-10','阶梯激励',51.83,'已到账','2026-10-25','宋扬','HG-2610-10-03'),
+ (11,'2026-09','保底买断',102.00,'已到账','2026-09-15','何嘉','HG-2609-11-01'),
+ (11,'2026-10','IAA广告分账',59.13,'已到账','2026-10-12','何嘉','HG-2610-11-02'),
+ (11,'2026-11','阶梯激励',45.27,'已到账','2026-11-10','何嘉','HG-2611-11-03'),
+ (12,'2026-09','IAA广告分账',23.76,'已到账','2026-09-28','沈佳','HG-2609-12-01'),
+ (12,'2026-10','IAA广告分账',11.74,'已到账','2026-10-25','沈佳','HG-2610-12-02'),
+ (12,'2026-11','版权二轮',8.70,'已到账','2026-11-23','沈佳','HG-2611-12-03'),
+ (13,'2026-10','保底买断',119.65,'已到账','2026-10-08','罗文静','HG-2610-13-01'),
+ (13,'2026-11','IAA广告分账',94.36,'已到账','2026-11-04','罗文静','HG-2611-13-02'),
+ (13,'2026-12','阶梯激励',83.99,'已到账','2026-12-03','罗文静','HG-2612-13-03'),
+ (14,'2026-10','保底买断',103.69,'已到账','2026-10-22','唐晓宁','HG-2610-14-01'),
+ (14,'2026-11','IAA广告分账',74.23,'已到账','2026-11-18','唐晓宁','HG-2611-14-02'),
+ (14,'2026-12','阶梯激励',46.68,'对账中','2026-12-17','唐晓宁','HG-2612-14-03'),
+ (15,'2026-11','IAA广告分账',102.09,'已到账','2026-11-03','陈雨','HG-2611-15-01'),
+ (15,'2026-11','IAA广告分账',49.55,'已到账','2026-11-19','陈雨','HG-2611-15-02'),
+ (15,'2026-12','阶梯激励',60.36,'已到账','2026-12-08','陈雨','HG-2612-15-03'),
+ (16,'2026-11','保底买断',146.41,'已到账','2026-11-15','宋扬','HG-2611-16-01'),
+ (16,'2026-12','IAA广告分账',41.21,'已到账','2026-12-01','宋扬','HG-2612-16-02'),
+ (16,'2026-12','阶梯激励',59.18,'对账中','2026-12-20','宋扬','HG-2612-16-03'),
+ (17,'2026-11','保底买断',102.26,'已到账','2026-11-26','何嘉','HG-2611-17-01'),
+ (17,'2026-12','IAA广告分账',87.14,'对账中','2026-12-14','何嘉','HG-2612-17-02'),
+ (18,'2026-12','保底买断',96.69,'已到账','2026-12-06','沈佳','HG-2612-18-01'),
+ (18,'2026-12','IAA广告分账',71.31,'已到账','2026-12-23','沈佳','HG-2612-18-02'),
+ (19,'2026-12','保底买断',113.62,'已到账','2026-12-15','罗文静','HG-2612-19-01'),
+ (19,'2026-12','IAA广告分账',124.88,'对账中','2026-12-23','罗文静','HG-2612-19-02'),
+ (20,'2026-12','保底买断',27.07,'已到账','2026-12-19','唐晓宁','HG-2612-20-01'),
+ (20,'2026-12','IAA广告分账',31.13,'对账中','2026-12-23','唐晓宁','HG-2612-20-02'),
+ (21,'2026-12','保底买断',37.07,'已到账','2026-12-21','陈雨','HG-2612-21-01'),
+ (21,'2026-12','IAA广告分账',26.93,'已到账','2026-12-23','陈雨','HG-2612-21-02'),
+ (22,'2026-12','保底买断',21.06,'已到账','2026-12-22','宋扬','HG-2612-22-01'),
+ (22,'2026-12','IAA广告分账',18.44,'对账中','2026-12-23','宋扬','HG-2612-22-02');
+
+-- 12 月 1 日提审样本，短集尚在剪辑，AI 剧两部已归档、两部待补证。
+UPDATE dramas SET min_episode_seconds = 48 WHERE id = 23;
+UPDATE dramas SET min_episode_seconds = 54 WHERE id = 24;
+UPDATE dramas SET has_ai_content = 1 WHERE id IN (18, 19, 20, 21);
+UPDATE compliance_audits
+SET ai_proof_console = 1, ai_proof_assets = 1, ai_proof_prompts = 1, ai_proof_clips = 1,
+    ai_proof_ref = 'HG-AI-2026-0' || drama_id
+WHERE drama_id IN (18, 19);
+UPDATE compliance_audits SET ai_proof_console = 1, ai_proof_assets = 1 WHERE drama_id = 20;
+UPDATE compliance_audits SET ai_proof_console = 1, ai_proof_prompts = 1,
+    ai_proof_assets = 1 WHERE drama_id = 21;
+
+-- 7. 选取有代表性的历史操作，按变更时的剧目编号和剧名留存快照。
+WITH history(did, entity, event, actor, detail, stamp) AS (VALUES
+ (1,'drama','create','制片组','立项，核定预算 88.00 万元，共 86 集','2026-03-01 09:20:00'),
+ (1,'schedule','status_change','周统筹','第 1 日通告 01-22场，拍摄中 → 已杀青','2026-03-10 19:10:00'),
+ (1,'compliance','update','许知秋','已核对架空朝代声明，平台初审 → 审定通过','2026-04-10 14:20:00'),
+ (1,'revenue','create','罗文静','登记 4 月保底买断 196.66 万元，待核对','2026-04-15 09:30:00'),
+ (1,'revenue','status_change','罗文静','HG-2604-01-01，196.66 万元，对账中 → 已到账','2026-04-16 10:30:00'),
+ (5,'revenue','status_change','何嘉','6 月保底买断 158.07 万元，对账中 → 已到账','2026-06-12 16:40:00'),
+ (9,'drama','create','制片组','核定预算 95.00 万元，按三类平台自审立项','2026-06-28 10:00:00'),
+ (9,'budget','create','刘制片','后期剪辑特效 15.11 万元，累计实支 75.50 → 90.61 万元','2026-07-17 09:40:00'),
+ (9,'budget','create','赵统筹','宣发投流素材 11.08 万元，累计实支 90.61 → 101.69 万元','2026-07-21 10:15:00'),
+ (9,'compliance','tier_escalated','赵统筹','【高优先级】实支 101.69 万元，越线提级，三类-平台自审 → 二类-省局审核','2026-07-21 10:15:01'),
+ (9,'compliance','update','许知秋','补交决算单，平台初审 → 省局复审','2026-07-22 11:10:00'),
+ (9,'revenue','status_change','陈雨','8 月广告分账 169.13 万元，对账中 → 已到账','2026-08-17 14:00:00'),
+ (13,'revenue','status_change','罗文静','10 月保底买断 119.65 万元，对账中 → 已到账','2026-10-08 15:00:00'),
+ (19,'schedule','status_change','何统筹','第 8 日通告 57-80场，拍摄中 → 已杀青','2026-11-14 20:20:00'),
+ (20,'schedule','status_change','赵场记','第 8 日通告 51-85场，拍摄中 → 已杀青','2026-11-19 18:30:00'),
+ (18,'drama','update','制片组','补充 AI 生成内容声明，否 → 是','2026-12-01 09:10:00'),
+ (18,'compliance','update','许知秋','AI 证明补录，补齐分镜提示词和片段播放记录，归档 HG-AI-2026-018','2026-12-02 11:15:00'),
+ (18,'compliance','update','许知秋','核验全套证明，平台初审 → 审定通过','2026-12-05 14:05:00'),
+ (18,'revenue','status_change','沈佳','12 月保底买断 96.69 万元，对账中 → 已到账','2026-12-06 16:25:00'),
+ (19,'compliance','update','叶宁','AI 证明补录，操作台和资产清单已核对，四项齐备，归档 HG-AI-2026-019','2026-12-11 10:20:00'),
+ (19,'compliance','update','叶宁','核查生成画面与分镜，平台初审 → 审定通过','2026-12-13 09:15:00'),
+ (19,'revenue','status_change','罗文静','12 月保底买断 113.62 万元，对账中 → 已到账','2026-12-15 17:00:00'),
+ (20,'compliance','update','陆珊','核验 AI 操作台和资产清单，仍缺提示词与分镜播放证明','2026-12-17 11:20:00'),
+ (21,'compliance','update','沈舟','平台初审 → 需整改，重剪投放素材并补齐 AI 分镜片段播放证明','2026-12-18 15:45:00'),
+ (23,'drama','update','剪辑组','样片最短单集 75 → 48 秒，退回补剪','2026-12-20 09:20:00'),
+ (24,'drama','update','剪辑组','样片最短单集 75 → 54 秒，暂缓提审','2026-12-21 13:40:00'),
+ (25,'schedule','status_change','唐副导','第 7 日通告受天气影响，待拍摄 → 延期','2026-12-22 08:00:00'),
+ (18,'revenue','status_change','沈佳','12 月广告分账 71.31 万元，对账中 → 已到账','2026-12-23 17:50:00')
+)
+INSERT INTO audit_logs (drama_id, drama_code, drama_title, entity_type, action, actor, summary, created_at)
+SELECT d.id, d.drama_code, d.title, h.entity, h.event, h.actor, h.detail, h.stamp
+FROM history h JOIN dramas d ON d.id = h.did ORDER BY h.stamp;
+
+RELEASE SAVEPOINT seed_data;
+-- 数据统计：studios=10, dramas=28, shoot_schedules=102, budget_entries=156, compliance_audits=28, revenue_entries=66, audit_logs=28

@@ -28,6 +28,7 @@
 
     if (activeLink) {
       moveTo(activeLink, true);
+      nav.scrollLeft = activeLink.offsetLeft - (nav.clientWidth - activeLink.offsetWidth) / 2;
     }
 
     links.forEach((link) => {
@@ -96,6 +97,11 @@
   }
 
   function initFlashClose() {
+    const stack = document.querySelector(".flash-stack");
+    const revenuePanel = document.querySelector(".revenue-detail");
+    if (stack && revenuePanel && location.hash === "#revenue-panel") {
+      revenuePanel.prepend(stack);
+    }
     document.querySelectorAll("[data-flash-close]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const item = btn.closest(".flash-item");
@@ -105,6 +111,10 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
+    const register = document.querySelector(".revenue-register");
+    if (register && !register.hasAttribute("data-retry") && matchMedia("(max-width: 720px)").matches && location.hash !== "#revenue-form") {
+      register.open = false;
+    }
     initSlidingNav();
     initScrubBars();
     initFlashClose();

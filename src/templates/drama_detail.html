@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/cover_svg.html" import render_slate_cover %}
+{% from "partials/audit.html" import status_badge, checks_view, readiness %}
+{% import "partials/revenue.html" as revenue with context %}
 
 {% block title %}{{ drama.title }} · 档案与核算 · 帧序 FrameLedger{% endblock %}
 
@@ -8,12 +10,14 @@
 {% endblock %}
 
 {% block content %}
-<div style="margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+<div class="detail-actions">
   <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">返回短剧片单库</a>
-  <div style="display:flex;gap:10px;align-items:center;">
+  <div class="action-row">
+    <button class="btn btn-secondary btn-sm" type="button" onclick="window.print()">打印 / 导出 A4 决算单</button>
     <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.drama_edit', drama_id=drama.id) }}">编辑剧目档案</a>
     <form method="post" action="{{ url_for('pages.drama_delete_post', drama_id=drama.id) }}"
-          onsubmit="return confirm('确认删除短剧《{{ drama.title }}》及其所有关联通告与成本流水？此操作不可撤销。');">
+          onsubmit="return confirm('确认删除该剧及所有关联通告、成本流水、回款流水与合规档案？此操作不可撤销。');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn btn-danger-outline btn-sm" type="submit">删除剧目</button>
     </form>
   </div>
@@ -25,8 +29,8 @@
     {{ render_slate_cover(drama) }}
   </div>
 
-  <div>
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+  <div class="detail-info">
+    <div class="detail-meta">
       <span class="mono text-muted">{{ drama.drama_code }}</span>
       <span class="badge {% if drama.stage == '红果热播' %}badge-accent{% elif drama.stage == '开机拍摄' %}badge-warning{% elif drama.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
         <span class="badge-dot"></span>{{ drama.stage }}
@@ -39,11 +43,18 @@
       {{ drama.logline or "暂未录入剧情看点简介。" }}
     </p>
 
+    <ol class="stage-track" aria-label="生命周期阶段">
+      {% set current = stages.index(drama.stage) %}
+      {% for stage in stages %}
+      <li class="{{ 'completed' if loop.index0 <= current }}" {% if loop.index0 == current %}aria-current="step"{% endif %}>{{ stage }}</li>
+      {% endfor %}
+    </ol>
+
     <div class="kpi-ledger" style="margin-bottom:20px;">
       <div class="kpi-cell">
-        <div class="kpi-label">核定预算 / 累计实支</div>
+        <div class="kpi-label">累计实支 / 核定预算</div>
         <div class="kpi-value {% if drama.is_over_budget %}is-accent{% endif %}">
-          {{ "%.1f"|format(drama.actual_cost) }} <span style="font-size:14px;color:var(--text-muted);">/ {{ "%.1f"|format(drama.budget_planned) }}万</span>
+          {{ "%.2f"|format(drama.actual_cost) }} <span style="font-size:14px;color:var(--text-muted);">/ {{ "%.2f"|format(drama.budget_planned) }}万</span>
         </div>
         <div class="kpi-sub">
           {% if drama.is_over_budget %}
@@ -59,9 +70,10 @@
         <div class="kpi-sub">追剧收藏 {{ drama.favorites_count }} 万</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-label">累计分账 / 净 ROI</div>
+        <div class="kpi-label">累计分账 / 净 ROI{% if drama.is_estimated_cost %}（按预算估算）{% endif %}</div>
         <div class="kpi-value text-positive">{{ "%.2fx"|format(drama.net_roi) if drama.net_roi else '--' }}</div>
-        <div class="kpi-sub">分账 {{ "%.1f"|format(drama.revenue_actual) }} 万 · 净利 {{ "%+.1f"|format(drama.net_profit) }} 万</div>
+        <div class="kpi-sub">分账 {{ "%.2f"|format(drama.revenue_actual) }} 万 · {{ "预估净利" if drama.is_estimated_cost else "净利" }} {{ "%+.2f"|format(drama.net_profit) }} 万</div>
+        <a class="kpi-sub text-positive" href="#revenue-panel">查看分账回款流水 ↓</a>
       </div>
       <div class="kpi-cell">
         <div class="kpi-label">承制厂牌与档期</div>
@@ -71,10 +83,43 @@
       </div>
     </div>
 
+    <section class="panel audit-card">
+      <div class="panel-header">
+        <h2 class="panel-title">合规备案 {{ status_badge(audit.audit_status) }}</h2>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compliance', q=drama.drama_code) }}">前往合规审核 →</a>
+      </div>
+      <div class="audit-meta">
+        <span class="mono">{{ audit.filing_code }}</span><span>责任人 {{ audit.reviewer }}</span>
+        <span>立项 {{ audit.planned_tier }}{% if audit.is_special %}（特殊题材）{% endif %} → 当前 {{ audit.current_tier }}</span>
+      </div>
+      {% if audit.tier_escalation_warning %}
+      <p class="text-accent"><strong>越线提级预警</strong>　{{ audit.tier_escalation_message }}</p>
+      {% endif %}
+      {{ checks_view(audit, checks, true) }}
+      <div class="review-heading">
+        <strong>12 月 1 日提审新规</strong>{{ readiness(audit) }}
+      </div>
+      <div class="audit-meta">
+        <span class="{{ 'text-accent' if drama.min_episode_seconds < 60 }}">单集最短 {{ drama.min_episode_seconds }} 秒，{{ '低于 60 秒红线' if drama.min_episode_seconds < 60 else '达到 60 秒要求' }}</span>
+        <span>{{ '含 AI 生成内容' if drama.has_ai_content else '未声明 AI 生成内容，无需证明' }}</span>
+      </div>
+      {% if drama.has_ai_content %}
+        <strong>AI 制作证明</strong>
+        {{ checks_view(audit, proofs, true) }}
+        <div class="kpi-sub">归档编号　{{ audit.ai_proof_ref or '待归档' }}</div>
+      {% endif %}
+      {% if audit.submission_blockers %}
+        <div class="blocker-list"><strong>提审阻断原因清单</strong>
+          <ul>{% for reason in audit.submission_blockers %}<li>{{ reason }}</li>{% endfor %}</ul>
+        </div>
+      {% endif %}
+      {% if audit.review_notes %}<div class="kpi-sub">{{ audit.review_notes }}</div>{% endif %}
+    </section>
+
     {# 预算执行条 + 单剧六科目对比小图 #}
     <div class="panel" style="padding:18px 20px;">
-      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;">
-        <span style="font-weight:600;font-size:13.5px;">单剧六大科目预算执行对比（万元）</span>
+      <div class="mini-chart-header">
+        <strong>六项制作成本对比（万元）</strong>
         <span class="mono text-muted" style="font-size:12px;">
           执行率 {{ "%.1f"|format(drama.budget_utilization) }}% · 通告杀青 {{ drama.schedule_completed }}/{{ drama.schedule_total }}
         </span>
@@ -99,6 +144,7 @@
     </div>
 
     <form class="inline-add-form" method="post" action="{{ url_for('pages.drama_add_schedule', drama_id=drama.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input class="input" type="number" name="shoot_day" min="1" max="60" value="{{ next_shoot_day }}" placeholder="日序" required />
       <input class="input" type="date" name="shoot_date" value="{{ today_str }}" required />
       <input class="input" type="text" name="scene_range" placeholder="场次如 71-82场" required />
@@ -133,6 +179,7 @@
             </td>
             <td>
               <form method="post" action="{{ url_for('pages.schedule_change_status', schedule_id=s.id) }}" style="display:flex;gap:6px;align-items:center;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#schedules-panel" />
                 <select class="select" name="status" style="padding:4px 8px;font-size:12px;" onchange="this.form.submit()">
                   {% for st in schedule_statuses %}
@@ -142,7 +189,8 @@
               </form>
             </td>
             <td>
-              <form method="post" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+              <form method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#schedules-panel" />
                 <button class="btn btn-ghost btn-sm text-accent" type="submit" title="删除通告">删</button>
               </form>
@@ -165,6 +213,7 @@
     </div>
 
     <form class="inline-add-form" method="post" action="{{ url_for('pages.drama_add_budget', drama_id=drama.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <select class="select" name="category" required>
         {% for cat in budget_categories %}
           <option value="{{ cat }}">{{ cat }}</option>
@@ -205,7 +254,8 @@
               <div class="text-muted" style="font-size:12px;">{{ b.handler }}</div>
             </td>
             <td>
-              <form method="post" action="{{ url_for('pages.budget_delete_post', entry_id=b.id) }}">
+              <form method="post" onsubmit="return confirm('确认撤销这笔成本流水？实支和监管层级将重新核算。')" action="{{ url_for('pages.budget_delete_post', entry_id=b.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-ghost btn-sm text-accent" type="submit" title="撤销该笔成本流水">删</button>
               </form>
             </td>
@@ -219,4 +269,39 @@
     {% endif %}
   </section>
 </div>
+
+<section class="panel revenue-detail" id="revenue-panel">
+  <div class="panel-header">
+    <h2 class="panel-title">分账回款流水（{{ drama.revenue_entries|length }} 笔）</h2>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.revenues') }}">查看全库回款 →</a>
+  </div>
+  {{ revenue.metrics(drama.revenue_actual, drama.revenue_received, drama.revenue_reconciling, rate=drama.revenue_collection_rate) }}
+  {{ revenue.register(drama) }}
+  {{ revenue.ledger(drama.revenue_entries, drama) }}
+</section>
+
+<section class="panel audit-history">
+  <div class="panel-header">
+    <h2 class="panel-title">台账变更留痕</h2>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_audit_logs', per_page=50) }}">全库审计 JSON</a>
+  </div>
+  {% set entities = dict(drama='剧目', studio='厂牌', schedule='通告', budget='成本', compliance='合规', revenue='回款') %}
+  {% set actions = dict(create='新增', update='更新', delete='移除', status_change='状态变更', tier_escalated='越线提级') %}
+  {% if audit_logs %}
+    <p class="panel-meta">最近 {{ audit_logs|length }} 条变更，时间按协调世界时（UTC）显示</p>
+    <ol class="audit-timeline">
+      {% for log in audit_logs %}
+      <li>
+        <time datetime="{{ log.created_at }}Z">{{ log.created_at[:16]|replace('T',' ') }}</time>
+        <span class="{{ 'text-accent' if log.action == 'tier_escalated' }}">{{ entities[log.entity_type] }} / {{ actions[log.action] }}</span>
+        <b>{{ log.actor }}</b>
+        <span>{{ log.summary }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="page-desc">本剧暂无变更记录。调整档案、登记流水或更新审核后，可在这里核对经办人与变更明细。</p>
+  {% endif %}
+</section>
+{% include "partials/settlement.html" %}
 {% endblock %}

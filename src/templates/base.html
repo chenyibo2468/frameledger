@@ -35,10 +35,12 @@
       <nav class="main-nav" id="mainNav" aria-label="主导航">
         <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
         <a class="nav-link {% if active_nav == 'home' %}is-active{% endif %}" href="{{ url_for('pages.index') }}">总览</a>
-        <a class="nav-link {% if active_nav == 'dramas' %}is-active{% endif %}" href="{{ url_for('pages.dramas_list') }}">短剧片单</a>
-        <a class="nav-link {% if active_nav == 'analytics' %}is-active{% endif %}" href="{{ url_for('pages.analytics_dashboard') }}">数据洞察</a>
-        <a class="nav-link {% if active_nav == 'studios' %}is-active{% endif %}" href="{{ url_for('pages.studios_hub') }}">承制厂牌</a>
-        <a class="nav-link {% if active_nav == 'schedules' %}is-active{% endif %}" href="{{ url_for('pages.schedules_board') }}">片场通告</a>
+        <a class="nav-link {% if active_nav == 'dramas' %}is-active{% endif %}" href="{{ url_for('pages.dramas_list') }}" aria-label="短剧片单"><span>短剧</span>片单</a>
+        <a class="nav-link {% if active_nav == 'compliance' %}is-active{% endif %}" href="{{ url_for('pages.compliance') }}" aria-label="合规审核">合规<span>审核</span></a>
+        <a class="nav-link {% if active_nav == 'revenues' %}is-active{% endif %}" href="{{ url_for('pages.revenues') }}">分账回款</a>
+        <a class="nav-link {% if active_nav == 'analytics' %}is-active{% endif %}" href="{{ url_for('pages.analytics_dashboard') }}" aria-label="数据洞察"><span>数据</span>洞察</a>
+        <a class="nav-link {% if active_nav == 'studios' %}is-active{% endif %}" href="{{ url_for('pages.studios_hub') }}" aria-label="承制厂牌"><span>承制</span>厂牌</a>
+        <a class="nav-link {% if active_nav == 'schedules' %}is-active{% endif %}" href="{{ url_for('pages.schedules_board') }}" aria-label="片场通告"><span>片场</span>通告</a>
       </nav>
 
       <div class="header-actions">
@@ -83,7 +85,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <span>帧序 · FrameLedger — 红果微短剧全周期制片排期、成本核算与分账洞察系统</span>
-      <span class="mono">FLASK 3 · SQLITE 4-TABLE RELATIONAL · LOCAL ECHARTS 5</span>
+      <span class="mono">FLASK 3 · SQLITE 7-TABLE RELATIONAL · LOCAL ECHARTS 5</span>
     </div>
   </footer>
 

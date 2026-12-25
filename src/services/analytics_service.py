@@ -1,8 +1,12 @@
-"""多维统计分析引擎：为首页策展看板与 5 种 ECharts 动态可视化图表提供实时数据库聚合。"""
+"""多维统计分析引擎：为首页策展看板与 7 种 ECharts 动态可视化图表提供实时数据库聚合。"""
 
 from __future__ import annotations
 
 from collections import defaultdict
+from sqlalchemy import case, func
+from sqlalchemy.orm import joinedload, selectinload
+from src.extensions import db
+from src.services.compliance_service import compliance_distribution
 
 from src.models import (
     BUDGET_CATEGORY_CHOICES,
@@ -10,10 +14,12 @@ from src.models import (
     GENRE_CHOICES,
     STAGE_CHOICES,
     Drama,
+    RevenueEntry,
+    REVENUE_CHANNELS,
 )
 
 
-def _filter_dramas(genre: str = "", channel: str = "", stage: str = "") -> list[Drama]:
+def _filter_dramas(genre: str = "", channel: str = "", stage: str = ""):
     query = Drama.query
     if genre and genre in GENRE_CHOICES:
         query = query.filter(Drama.genre == genre)
@@ -21,12 +27,58 @@ def _filter_dramas(genre: str = "", channel: str = "", stage: str = "") -> list[
         query = query.filter(Drama.channel == channel)
     if stage and stage in STAGE_CHOICES:
         query = query.filter(Drama.stage == stage)
-    return query.order_by(Drama.start_date.asc(), Drama.id.asc()).all()
+    return query
+
+
+def _revenue_cashflow(projects) -> dict:
+    """按结算账期汇总四个渠道，使用百分之一万元的整数累计，手填收入无账期不参与。"""
+    month = RevenueEntry.settlement_month
+    amount = func.round(RevenueEntry.amount * 100).cast(db.Integer)
+
+    def subtotal(condition):
+        return func.sum(case((condition, amount), else_=0))
+
+    rows = (
+        db.session.query(
+            month, subtotal(RevenueEntry.status == "已到账"), subtotal(RevenueEntry.status == "对账中"),
+            *(subtotal(RevenueEntry.channel_type == name) for name in REVENUE_CHANNELS),
+        )
+        .filter(RevenueEntry.drama_id.in_(projects.with_entities(Drama.id).statement))
+        .group_by(month).order_by(month)
+    )
+    result = {
+        "months": [], "channels": {k: [] for k in REVENUE_CHANNELS},
+        "received": [], "reconciling": [], "cumulative_collection_rate": [],
+    }
+    collected = total = 0
+    for period, received, pending, *channels in rows:
+        result["months"].append(period)
+        for name, value in zip(REVENUE_CHANNELS, channels, strict=True):
+            result["channels"][name].append(value / 100)
+        result["received"].append(received / 100)
+        result["reconciling"].append(pending / 100)
+        collected += received
+        total += received + pending
+        result["cumulative_collection_rate"].append(round(100 * collected / total, 2))
+    return result
+
+
+def _readiness_summary(dramas) -> dict:
+    ai = [d for d in dramas if d.has_ai_content]
+    ready = sum(d.submission_ready for d in dramas)
+    return {
+        "total": len(dramas),
+        "duration_compliant": sum(d.min_episode_seconds >= 60 for d in dramas),
+        "ai_count": len(ai),
+        "ai_proof_complete": sum(1 for d in ai if d.compliance and d.compliance.ai_proof_complete),
+        "ready_count": ready, "blocked_count": len(dramas) - ready,
+        "ready_rate": round(ready * 100 / len(dramas), 1) if dramas else 0.0,
+    }
 
 
 def get_home_summary() -> dict:
     """首页策展总览所需的核心实时指标、头牌热剧、跟手 ROI 柱条与精选片单。"""
-    all_dramas = Drama.query.all()
+    all_dramas = Drama.query.options(joinedload(Drama.studio), selectinload(Drama.budget_entries)).all()
     total_dramas = len(all_dramas)
     active_stages = {"筹备立项", "开机拍摄", "后期剪辑", "投流测试", "红果热播"}
     active_count = sum(1 for d in all_dramas if d.stage in active_stages)
@@ -99,8 +151,12 @@ def get_home_summary() -> dict:
 
 
 def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "") -> dict:
-    """为 /analytics 看板 5 种 ECharts 图表实时聚合 SQLite 数据库数据。"""
-    dramas = _filter_dramas(genre=genre, channel=channel, stage=stage)
+    """为 /analytics 看板 7 种 ECharts 图表实时聚合 SQLite 数据库数据。"""
+    projects = _filter_dramas(genre=genre, channel=channel, stage=stage)
+    dramas = projects.options(
+        joinedload(Drama.studio), joinedload(Drama.compliance),
+        selectinload(Drama.budget_entries), selectinload(Drama.schedules),
+    ).order_by(Drama.start_date.asc(), Drama.id.asc()).all()
 
     total_planned = round(sum(d.budget_planned for d in dramas), 2)
     total_actual = round(sum(d.actual_cost for d in dramas), 2)
@@ -166,7 +222,7 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
                     "title": d.title,
                     "genre": d.genre,
                     "stage": d.stage,
-                    "actual_cost": d.actual_cost if d.actual_cost > 0 else round(d.budget_planned, 2),
+                    "actual_cost": d.cost_basis if d.cost_basis else round(d.budget_planned, 2),
                     "heat": d.hongguo_heat,
                     "roi": d.net_roi,
                     "revenue": round(d.revenue_actual, 2),
@@ -227,6 +283,9 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         "monthly_trend": monthly_trend,
         "cost_structure": cost_structure,
         "roi_scatter": roi_scatter,
+        "compliance_distribution": compliance_distribution(dramas),
+        "revenue_cashflow": _revenue_cashflow(projects),
+        "readiness_summary": _readiness_summary(dramas),
         "genre_radar": {
             "indicators": [
                 {"name": "红果热度", "max": 100},

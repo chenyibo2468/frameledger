@@ -1,0 +1,137 @@
+{% macro metrics(total, received, pending, rate=none, count=none, roi=none) %}
+<div class="kpi-ledger revenue-kpis">
+  {% for label, amount, color in [
+    ('累计分账', total, ''), ('已到账', received, 'text-positive'), ('对账中', pending, 'text-warning')] %}
+  <div class="kpi-cell">
+    <div class="kpi-label">{{ '全库' if count is not none and loop.first }}{{ label }}（万元）</div>
+    <div class="kpi-value mono {{ color }}">{{ '%.2f'|format(amount) }}</div>
+  </div>
+  {% endfor %}
+  <div class="kpi-cell">
+    {% if count is not none %}
+    <div class="kpi-label">全库回款笔数 / 综合净 ROI</div>
+    <div class="kpi-value mono">{{ count }} <small>/ {{ '%.2f'|format(roi) }}x</small></div>
+    {% else %}
+    <div class="kpi-label">回款率</div>
+    <div class="kpi-value mono">{{ '%.2f'|format(rate) }}%</div>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{% macro drama_options(dramas, selected=none) %}
+  {% for d in dramas %}
+  <option value="{{ d.id }}" {% if (selected if selected is not none else request.args.get('drama_id')) == d.id|string %}selected{% endif %}>{{ d.drama_code }} · {{ d.title }}</option>
+  {% endfor %}
+{% endmacro %}
+
+{% macro register(drama=none) %}
+{% set values = {} if drama else form_data %}
+<form class="revenue-entry {{ 'is-global' if not drama }}" id="revenue-form" method="post"
+      action="{{ url_for('pages.drama_add_revenue', drama_id=drama.id) if drama else url_for('pages.revenues', **query_args) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if not drama %}
+  <label class="form-field form-label revenue-drama">所属剧目
+    <select class="select" name="drama_id" required>
+      <option value="">选择回款所属短剧</option>{{ drama_options(dramas, values.get('drama_id')) }}
+    </select>
+  </label>
+  {% endif %}
+  <label class="form-field form-label">结算账期
+    <input class="input" type="month" name="settlement_month" placeholder="YYYY-MM" value="{{ values.get('settlement_month', today_str[:7]) }}" required>
+  </label>
+  <label class="form-field form-label">分账类型
+    <select class="select" name="channel_type" required>
+      {% for channel in revenue_channels %}<option {% if values.get('channel_type') == channel %}selected{% endif %}>{{ channel }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="form-field form-label">金额（万元）
+    <input class="input mono num-right" type="number" step="0.01" min="0.01" max="50000" name="amount" value="{{ values.get('amount', '') }}" placeholder="0.00" required>
+  </label>
+  <label class="form-field form-label">回款状态
+    <select class="select" name="status" required>
+      {% for status in revenue_statuses %}<option {% if values.get('status') == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="form-field form-label">入账 / 对账日期
+    <input class="input" type="date" name="settled_date" value="{{ values.get('settled_date', today_str) }}" required>
+  </label>
+  <label class="form-field form-label">经办人
+    <input class="input" name="handler" value="{{ values.get('handler', '') }}" maxlength="60" placeholder="财务或商务姓名" required>
+  </label>
+  <label class="form-field form-label revenue-note">凭证备注
+    <input class="input" name="voucher_note" value="{{ values.get('voucher_note', '') }}" placeholder="结算单号或备注（选填）">
+  </label>
+  <button type="submit" class="btn btn-primary">登记回款</button>
+</form>
+{% endmacro %}
+
+{% macro ledger(entries, drama=none) %}
+{% if entries %}
+<div class="ledger-table-wrap revenue-wrap">
+  <table class="ledger-table revenue-table" aria-label="分账回款流水">
+    <thead>
+      <tr>
+        <th>账期 / 日期</th>
+        {% if not drama %}<th>所属短剧</th>{% endif %}
+        <th>分账类型</th><th class="num-right">金额（万元）</th>
+        <th>凭证 / 经办人</th><th>回款状态</th><th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for e in entries %}
+      {% set pending = e.status == '对账中' %}
+      {% set action = '确认到账' if pending else '转回对账' %}
+      {% set query = ('?' ~ query_args|urlencode) if not drama and query_args else '' %}
+      <tr>
+        <td class="mono revenue-date">{{ e.settlement_month }}<small>{{ e.settled_date }}</small></td>
+        {% if not drama %}
+        <td class="revenue-title">
+          <a href="{{ url_for('pages.drama_detail', drama_id=e.drama_id, _anchor='revenue-panel') }}">{{ e.drama.title }}</a>
+          <small class="mono">{{ e.drama.drama_code }}</small>
+        </td>
+        {% endif %}
+        <td class="revenue-channel">{{ e.channel_type }}</td>
+        <td class="mono num-right revenue-amount">{{ '%.2f'|format(e.amount) }}</td>
+        <td class="revenue-voucher">{{ e.voucher_note or '未填凭证' }}<small>{{ e.handler }}</small></td>
+        <td class="revenue-state">
+          <form method="post" action="{{ url_for('pages.revenue_change_status', entry_id=e.id) }}{{ query }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="source" value="{{ 'detail' if drama else 'ledger' }}">
+            <input type="hidden" name="drama_id" value="{{ e.drama_id }}">
+            <input type="hidden" name="status" value="{{ '已到账' if pending else '对账中' }}">
+            <button class="btn btn-sm {{ 'text-warning' if pending else 'text-positive' }}" type="submit"
+                    title="{{ action }}" aria-label="{{ e.status }}，{{ action }}，{{ e.drama.title }} {{ e.amount }} 万元">
+              <span class="badge-dot"></span>{{ e.status }} <span aria-hidden="true">⇄</span>
+            </button>
+          </form>
+        </td>
+        <td class="revenue-delete">
+          <form method="post" action="{{ url_for('pages.revenue_delete_post', entry_id=e.id) }}{{ query }}"
+                onsubmit="return confirm('确认撤销这笔 {{ e.settlement_month }} 的 {{ '%.2f'|format(e.amount) }} 万元回款？总分账与净 ROI 将同步重算。')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="source" value="{{ 'detail' if drama else 'ledger' }}">
+            <button class="btn btn-sm btn-ghost" type="submit" title="撤销该笔回款">撤销</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="revenue-empty">
+  {% if drama %}
+    <p>本剧暂无回款流水。{% if drama.revenue_actual %}首笔登记将替代手填分账 {{ '%.2f'|format(drama.revenue_actual) }} 万元，请逐笔补齐。{% else %}登记首笔回款后即可查看到账进度。{% endif %}</p>
+  {% elif not dramas %}
+    <p>暂无剧目，请先建立短剧档案。</p><a class="btn btn-secondary" href="{{ url_for('pages.drama_create') }}">立项新剧</a>
+  {% elif global_summary.count %}
+    <p>没有符合条件的回款，请调整关键词或筛选条件。</p>
+    <a class="btn btn-secondary" href="{{ url_for('pages.revenues') }}">查看全部回款</a>
+  {% else %}
+    <p>全库暂无回款，请选择短剧并登记第一笔分账。</p>
+  {% endif %}
+  {% if drama or dramas %}<a class="btn btn-secondary" href="#revenue-form">登记回款</a>{% endif %}
+</div>
+{% endif %}
+{% endmacro %}

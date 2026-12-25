@@ -6,16 +6,18 @@ import os
 import sys
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, render_template, request
+from werkzeug.exceptions import HTTPException
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.blueprints.api import api_bp
+from src.blueprints.api import api_bp, api_error
 from src.blueprints.pages import pages_bp
 from src.config import Config, DEFAULT_DB_PATH
 from src.extensions import db
+from src.security import csrf_token, protect_forms
 from src.services.drama_service import get_cover_palette
 from src.services.seed_service import init_sqlite_database
 
@@ -39,6 +41,8 @@ def create_app(config_class: type[Config] = Config) -> Flask:
         init_sqlite_database(DEFAULT_DB_PATH, load_seed=True)
 
     db.init_app(app)
+    app.before_request(protect_forms)
+    app.jinja_env.globals["csrf_token"] = csrf_token
 
     # 注册视图与 JSON API 蓝图
     app.register_blueprint(pages_bp)
@@ -47,13 +51,26 @@ def create_app(config_class: type[Config] = Config) -> Flask:
     # 注册模板全局辅助工具（注册到 jinja_env.globals 确保 {% from ... import %} 宏内可见）
     app.jinja_env.globals["get_cover_palette"] = get_cover_palette
 
+    # 路由匹配失败时尚未选定蓝图，需在应用层按路径区分接口与页面。
+    @app.errorhandler(HTTPException)
+    def _routing_error(err):
+        if request.path.startswith("/api/"):
+            return api_error(err)
+        if err.code in (400, 403):
+            return render_template("error.html", code=err.code), err.code
+        return err
+
     # 全局友好错误页
     @app.errorhandler(404)
     def _not_found(_err):
+        if request.path.startswith("/api/"):
+            return api_error(_err)
         return render_template("error.html", code=404, message="访问的页面或短剧档案不存在。"), 404
 
     @app.errorhandler(500)
     def _server_error(_err):
+        if request.path.startswith("/api/"):
+            return api_error(_err)
         return render_template("error.html", code=500, message="服务器处理请求时出现异常，请稍后重试。"), 500
 
     return app

@@ -6,7 +6,7 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">全局片场通告与排期调度</h1>
-    <p class="page-desc">跨剧目统览全部拍摄通告，按状态快速过滤，并支持一键流转通告进度（待拍摄 / 拍摄中 / 已杀青 / 延期）。</p>
+    <p class="page-desc">按状态查找通告，直接在排期表中更新拍摄进度。</p>
   </div>
 </div>
 
@@ -36,21 +36,22 @@
     <h2 class="panel-title" style="font-size:17px;">发布片场拍摄通告</h2>
     <span class="panel-meta">自动同步到对应短剧详情档案</span>
   </div>
-  <form method="post" action="{{ url_for('pages.schedules_board') }}" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+  <form method="post" action="{{ url_for('pages.schedules_board', **query_args) }}" class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <select class="select" name="drama_id" required>
       <option value="">选择所属短剧 *</option>
       {% for d in dramas %}
-        <option value="{{ d.id }}">{{ d.drama_code }} · {{ d.title }}</option>
+        <option value="{{ d.id }}" {% if form_data.get('drama_id', current_drama_id|string) == d.id|string %}selected{% endif %}>{{ d.drama_code }} · {{ d.title }}</option>
       {% endfor %}
     </select>
-    <input class="input mono" type="number" name="shoot_day" min="1" max="60" value="" placeholder="拍摄日序（如 1）*" title="拍摄日序（1~60）" required />
-    <input class="input mono" type="date" name="shoot_date" value="{{ today_str }}" required />
-    <input class="input" type="text" name="scene_range" placeholder="场次范围（如 01-16场）*" required />
-    <input class="input" type="text" name="location" placeholder="主要取景地 *" required />
-    <input class="input" type="text" name="lead_crew" placeholder="现场统筹 *" required />
+    <input class="input mono" type="number" name="shoot_day" value="{{ form_data.get('shoot_day', '') }}" min="1" max="60" placeholder="拍摄日序（如 1）*" title="拍摄日序（1~60）" required />
+    <input class="input mono" type="date" name="shoot_date" value="{{ form_data.get('shoot_date', today_str) }}" required />
+    <input class="input" type="text" name="scene_range" value="{{ form_data.get('scene_range', '') }}" placeholder="场次范围（如 01-16场）*" required />
+    <input class="input" type="text" name="location" value="{{ form_data.get('location', '') }}" placeholder="主要取景地 *" required />
+    <input class="input" type="text" name="lead_crew" value="{{ form_data.get('lead_crew', '') }}" placeholder="现场统筹 *" required />
     <select class="select" name="status">
       {% for st in statuses %}
-        <option value="{{ st }}">{{ st }}</option>
+        <option value="{{ st }}" {% if form_data.get('status') == st|string %}selected{% endif %}>{{ st }}</option>
       {% endfor %}
     </select>
     <button class="btn btn-primary btn-sm" type="submit">发布通告</button>
@@ -79,7 +80,7 @@
 </form>
 
 <div class="ledger-table-wrap">
-  <table class="ledger-table">
+  <table class="ledger-table schedule-table">
     <thead>
       <tr>
         <th>日期 / 日序</th>
@@ -112,6 +113,7 @@
         </td>
         <td>
           <form method="post" action="{{ url_for('pages.schedule_change_status', schedule_id=s.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ request.full_path }}" />
             <select class="select" name="status" style="padding:4px 8px;font-size:12px;" onchange="this.form.submit()">
               {% for st in statuses %}
@@ -121,7 +123,8 @@
           </form>
         </td>
         <td>
-          <form method="post" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+          <form method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ request.full_path }}" />
             <button class="btn btn-ghost btn-sm text-accent" type="submit">删除</button>
           </form>
@@ -129,7 +132,7 @@
       </tr>
       {% else %}
       <tr>
-        <td colspan="7" style="text-align:center;padding:36px;" class="text-muted">当前筛选条件下暂无拍摄通告。</td>
+        <td colspan="7" class="text-muted">当前筛选条件下暂无拍摄通告。<a class="text-accent" href="{{ url_for('pages.schedules_board') }}">查看全部通告</a></td>
       </tr>
       {% endfor %}
     </tbody>

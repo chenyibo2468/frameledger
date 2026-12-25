@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "partials/revenue.html" as revenue with context %}
+{% block title %}分账回款 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<header class="page-header revenue-heading">
+  <div>
+    <h1 class="page-title">分账回款</h1>
+    <p class="page-desc">已到账与对账中款项均计入分账。点击流水状态可确认到账或转回对账。</p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.analytics_dashboard') }}#cashflowPanel">查看月度现金流</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_revenues_csv', **query_args) }}">导出当前回款 CSV</a>
+  </div>
+</header>
+{% set gsum = global_summary %}
+{{ revenue.metrics(gsum.total_revenue, gsum.revenue_received, gsum.revenue_reconciling, count=gsum.count, roi=gsum.net_roi) }}
+{% if gsum.manual_revenue %}
+<p class="kpi-sub">累计分账含手填收入 {{ '%.2f'|format(gsum.manual_revenue) }} 万元，尚未归入到账状态。登记首笔回款将替代该剧手填收入，请逐笔补齐。</p>
+{% endif %}
+
+{% if dramas %}
+<details class="panel revenue-register" {% if form_data %}data-retry{% endif %} open>
+  <summary class="panel-title">快捷登记回款</summary>
+  {{ revenue.register() }}
+</details>
+{% endif %}
+<section id="revenue-panel">
+  <div class="panel-header">
+    <h2 class="panel-title">回款台账 <span class="panel-meta">共 {{ summary.count }} 笔</span></h2>
+    <span class="panel-meta">当前合计 <strong class="mono">{{ '%.2f'|format(summary.total_revenue) }}</strong> 万元</span>
+  </div>
+  <form class="revenue-filters" method="get" action="{{ url_for('pages.revenues') }}">
+    <input class="input" type="search" name="q" placeholder="剧名、编号、经办人或凭证号" aria-label="搜索回款" value="{{ request.args.get('q', '') }}">
+    <select class="select" name="status" aria-label="回款状态">
+      <option value="">全部回款状态</option>
+      {% for status in revenue_statuses %}<option {% if request.args.get('status') == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+    </select>
+    <select class="select" name="channel_type" aria-label="分账类型">
+      <option value="">全部分账类型</option>
+      {% for channel in revenue_channels %}<option {% if request.args.get('channel_type') == channel %}selected{% endif %}>{{ channel }}</option>{% endfor %}
+    </select>
+    <select class="select" name="drama_id" aria-label="所属剧目">
+      <option value="">全部剧目</option>{{ revenue.drama_options(dramas) }}
+    </select>
+    <button class="btn btn-secondary" type="submit">筛选</button>
+    <a class="btn btn-ghost" href="{{ url_for('pages.revenues') }}">重置</a>
+  </form>
+  {{ revenue.ledger(items) }}
+</section>
+{% endblock %}

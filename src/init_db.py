@@ -36,7 +36,10 @@ def main() -> None:
         f"  - dramas（红果微短剧）       : {counts['dramas']} 条\n"
         f"  - shoot_schedules（拍摄通告）: {counts['shoot_schedules']} 条\n"
         f"  - budget_entries（成本流水） : {counts['budget_entries']} 条\n"
-        f"  - 合计关联业务记录           : {sum(counts.values())} 条"
+        f"  - compliance_audits（合规备案）: {counts['compliance_audits']} 条\n"
+        f"  - revenue_entries（分账回款）: {counts['revenue_entries']} 条\n"
+        f"  - audit_logs（变更审计）       : {counts['audit_logs']} 条\n"
+        f"  - {len(counts)} 张表合计关联业务记录 : {sum(counts.values())} 条"
     )
 
 

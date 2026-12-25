@@ -12,15 +12,15 @@
   <div class="reveal-once">
     <div class="hero-kicker">
       <span class="hero-kicker-dot" aria-hidden="true"></span>
-      <span>红果微短剧工业化制片台账 · 实时直连 SQLite 关联库</span>
+      <span>红果微短剧制片台账</span>
     </div>
-    <h1 class="hero-headline">把每一部红果微短剧的通告、成本与分账装进同一本场记台账</h1>
+    <h1 class="hero-headline">从第一张通告，<br>到最后一笔分账。</h1>
     <p class="hero-lead">
-      面向红果免费短剧爆发与广电分类分层审核精品化转型期，打通立项编号建档、7 至 12 天紧凑开机通告、六大科目预算红线核算，以及红果热度与净 ROI 多维复盘。
+      {{ k.shooting_count }} 部正在拍摄，{{ k.over_budget_count }} 部实支超过预算。查看今日排期，或从片单核对每部剧的成本、提审进度与回款。
     </p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="{{ url_for('pages.drama_create') }}">立项新短剧</a>
-      <a class="btn btn-secondary" href="{{ url_for('pages.analytics_dashboard') }}">进入五图数据洞察</a>
+      <a class="btn btn-primary" href="{{ url_for('pages.schedules_board') }}">查看拍摄通告</a>
+      <a class="btn btn-secondary" href="{{ url_for('pages.analytics_dashboard') }}">进入七图数据洞察</a>
       <a class="btn btn-ghost" href="{{ url_for('pages.dramas_list') }}">检索全部 {{ k.total_dramas }} 部片单</a>
     </div>
 
@@ -33,7 +33,7 @@
       <div class="kpi-cell">
         <div class="kpi-label">预算执行率</div>
         <div class="kpi-value {% if k.over_budget_count > 0 %}is-accent{% endif %}">{{ "%.1f"|format(k.exec_rate) }}%</div>
-        <div class="kpi-sub">实支 {{ "%.1f"|format(k.total_actual) }} 万 · 超支 {{ k.over_budget_count }} 部</div>
+        <div class="kpi-sub">实支 {{ "{:,.1f}".format(k.total_actual) }} 万 · 超支 {{ k.over_budget_count }} 部</div>
       </div>
       <div class="kpi-cell">
         <div class="kpi-label">红果峰值热度</div>
@@ -43,7 +43,7 @@
       <div class="kpi-cell">
         <div class="kpi-label">综合净 ROI</div>
         <div class="kpi-value">{{ "%.2f"|format(k.avg_roi) }}x</div>
-        <div class="kpi-sub">累计分账 {{ "%.1f"|format(k.total_revenue) }} 万元</div>
+        <div class="kpi-sub" title="累计分账 {{ '%.2f'|format(k.total_revenue) }} 万元">累计分账 {{ "{:,.2f}".format(k.total_revenue) }} 万元</div>
       </div>
     </div>
   </div>

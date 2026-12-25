@@ -1,6 +1,6 @@
 /**
- * FrameLedger ECharts 5 动态可视化渲染器（5 大看板图 + 单剧迷你成本图）
- * 严格遵循 85/10/5 双主题配色，支持点击柱体与气泡直达剧目详情页及主题切换即时重绘。
+ * FrameLedger v2.0.0 ECharts 5 动态可视化渲染器（7 大看板图 + 单剧迷你成本图）
+ * 严格遵循 85/10/5 双主题配色，支持点击下钻与主题切换即时重绘。
  */
 (function () {
   let instances = [];
@@ -50,7 +50,7 @@
     return inst;
   }
 
-  function renderDashboard(data) {
+  function renderDashboard(data, onStudioClick) {
     disposeAll();
     const p = getPalette();
     const tip = {
@@ -227,6 +227,101 @@
         },
         series: [{ type: "radar", symbolSize: 5, lineStyle: { width: 2 }, areaStyle: { opacity: 0.1 }, data: r.series.map((s) => ({ name: `${s.name}(${s.count}部)`, value: s.value })) }],
       });
+    }
+
+    // 第 6 图：承制厂牌平均净 ROI 与合规分级堆叠条形图
+    const cComp = mount("chartCompliance");
+    if (cComp && data.compliance_distribution) {
+      const { studios, distribution } = data.compliance_distribution;
+      const compact = cComp.getWidth() < 490;
+      const labels = studios.map((s) => {
+        const roi = s.monetized_count ? s.avg_roi.toFixed(2) + "x" : "暂无分账";
+        return compact ? `${s.name}\n${roi}` : `${s.name}    ${roi}`;
+      });
+      const height = (compact ? 76 : 42) + 42 + Math.max(100, studios.length * (compact ? 42 : 34));
+      cComp.getDom().style.height = height + "px";
+      cComp.resize();
+      if (!studios.length) {
+        cComp.setOption({ title: { text: "当前筛选下暂无剧目", left: "center", top: "middle", textStyle: { color: p.textSecondary, fontSize: 14 } } });
+      } else {
+        const groups = ["三类自审", "二类省局", "一类重点", "越线提级"];
+        cComp.setOption({
+          color: [p.neutralBar, p.textSecondary, p.textPrimary, p.accent],
+          tooltip: {
+            ...tip,
+            trigger: "axis",
+            confine: true,
+            axisPointer: { type: "shadow" },
+            formatter(params) {
+              const s = studios[params[0].dataIndex];
+              return (
+                `<b>${s.name}</b> · ${s.count} 部<br/>` +
+                params.map((v) => v.marker + v.seriesName + " " + v.value + " 部").join("<br/>") +
+                `<br/>有分账 ${s.monetized_count} 部 · 平均净 ROI ${s.avg_roi.toFixed(2)}x`
+              );
+            },
+          },
+          legend: {
+            top: 0,
+            itemWidth: 12,
+            itemHeight: 9,
+            itemGap: 12,
+            selectedMode: false,
+            textStyle: { color: p.textSecondary, fontSize: 12 },
+            formatter: (name) => `${name} ${distribution[name] || 0}`,
+          },
+          grid: { left: 0, right: 12, top: compact ? 72 : 42, bottom: 8, containLabel: true },
+          xAxis: { type: "value", minInterval: 1, splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } }, axisLabel: { color: p.textSecondary } },
+          yAxis: { type: "category", inverse: true, data: labels, axisLine: { show: false }, axisTick: { show: false }, axisLabel: { color: p.textPrimary, fontSize: 12, interval: 0, margin: 12 } },
+          series: groups.map((name) => ({ name, type: "bar", stack: "tiers", barMaxWidth: 16, data: studios.map((s) => s.distribution[name]) })),
+        });
+        cComp.on("click", (params) => {
+          const st = studios[params.dataIndex];
+          if (st && onStudioClick) onStudioClick(st.studio_id);
+        });
+      }
+    }
+
+    // 第 7 图：月度结算账期现金流与四渠道分账结构
+    const cFlow = mount("chartRevenueCashflow");
+    if (cFlow && data.revenue_cashflow) {
+      const flow = data.revenue_cashflow;
+      if (!flow.months.length) {
+        cFlow.setOption({ title: { text: "当前筛选下暂无回款流水", left: "center", top: "middle", textStyle: { color: p.textSecondary, fontSize: 14 } } });
+      } else {
+        const names = ["IAA广告分账", "保底买断", "阶梯激励", "版权二轮"];
+        const colors = [p.series[3], p.neutralBar, p.positive, p.series[4]];
+        const axisLabel = { color: p.textSecondary, fontSize: 11 };
+        cFlow.setOption({
+          legend: { top: 0, itemWidth: 13, itemHeight: 9, itemGap: 12, selectedMode: false, textStyle: axisLabel },
+          grid: { top: 64, left: 48, right: 48, bottom: 34 },
+          tooltip: {
+            ...tip,
+            trigger: "axis",
+            axisPointer: { type: "shadow" },
+            formatter(items) {
+              const i = items[0].dataIndex;
+              const money = (n) => Number(n).toFixed(2) + " 万元";
+              return [
+                `<b>${flow.months[i]} 结算</b>`,
+                ...items.filter((v) => v.seriesType === "bar").map((v) => `${v.marker}${v.seriesName}　${money(v.value)}`),
+                `已到账　${money(flow.received[i])}`,
+                `对账中　${money(flow.reconciling[i])}`,
+                `累计回款率　<b>${flow.cumulative_collection_rate[i].toFixed(2)}%</b>`,
+              ].join("<br/>");
+            },
+          },
+          xAxis: { type: "category", data: flow.months, axisLabel, axisTick: { show: false }, axisLine: { lineStyle: { color: p.splitLine } } },
+          yAxis: [
+            { type: "value", name: "万元", nameTextStyle: axisLabel, axisLabel, splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } } },
+            { type: "value", min: 0, max: 100, axisLabel: { ...axisLabel, formatter: "{value}%" }, splitLine: { show: false } },
+          ],
+          series: [
+            ...names.map((name, idx) => ({ name, type: "bar", stack: "分账", barMaxWidth: 44, itemStyle: { color: colors[idx] }, data: flow.channels[name] })),
+            { name: "累计回款率", type: "line", yAxisIndex: 1, smooth: 0.25, symbol: "circle", symbolSize: 6, itemStyle: { color: p.accent }, data: flow.cumulative_collection_rate },
+          ],
+        });
+      }
     }
   }
 

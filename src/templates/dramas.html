@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "partials/cover_svg.html" import render_slate_cover %}
 
+{% from "partials/audit.html" import readiness %}
 {% block title %}红果短剧片单库 · 帧序 FrameLedger{% endblock %}
 
 {% block content %}
@@ -11,15 +12,15 @@
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;">
     <a class="btn btn-secondary btn-sm"
-       href="{{ url_for('api.api_export_dramas_csv', q=filters.q, genre=filters.genre, channel=filters.channel, stage=filters.stage, studio_id=filters.studio_id, sort=filters.sort) }}">
+       href="{{ url_for('api.api_export_dramas_csv', **query_args) }}">
       导出当前 CSV
     </a>
     <a class="btn btn-primary btn-sm" href="{{ url_for('pages.drama_create') }}">立项新短剧</a>
   </div>
 </div>
 
-{# 唯一权威筛选源（Single Source of Truth） #}
-<form class="filter-bar" method="get" action="{{ url_for('pages.dramas_list') }}">
+{# 切换视图、翻页与导出共用当前筛选条件 #}
+<form class="filter-bar catalog-filters" method="get" action="{{ url_for('pages.dramas_list') }}">
   <input class="input filter-search" type="search" name="q" value="{{ filters.q }}" placeholder="检索剧名、编号或厂牌…" />
 
   <select class="select" name="genre" aria-label="按题材筛选">
@@ -59,15 +60,24 @@
     <option value="code_asc" {% if filters.sort == 'code_asc' %}selected{% endif %}>按编号升序</option>
   </select>
 
+  <select class="select" name="tier" aria-label="当前监管层级">
+    <option value="">全部监管层级</option>
+    {% for tier in tiers %}<option {% if extra.tier == tier %}selected{% endif %}>{{ tier }}</option>{% endfor %}
+  </select>
+  <div class="risk-filters">
+  {% for key, label in [('over_budget', '已超支'), ('escalated', '越线提级'), ('blocked', '提审阻断'), ('ai_only', '含 AI 内容')] %}
+    <label><input type="checkbox" name="{{ key }}" value="1" {% if extra[key] %}checked{% endif %}>{{ label }}</label>
+  {% endfor %}
+  </div>
   <input type="hidden" name="view" value="{{ filters.view }}" />
   <button class="btn btn-primary btn-sm" type="submit">筛选</button>
   <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">重置</a>
 
   <div style="margin-left:auto;display:flex;gap:6px;">
     <a class="btn btn-sm {% if filters.view == 'grid' %}btn-secondary{% else %}btn-ghost{% endif %}"
-       href="{{ url_for('pages.dramas_list', q=filters.q, genre=filters.genre, channel=filters.channel, stage=filters.stage, studio_id=filters.studio_id, sort=filters.sort, view='grid') }}">画册视图</a>
+       href="{{ url_for('pages.dramas_list', view='grid', **query_args) }}">画册视图</a>
     <a class="btn btn-sm {% if filters.view == 'table' %}btn-secondary{% else %}btn-ghost{% endif %}"
-       href="{{ url_for('pages.dramas_list', q=filters.q, genre=filters.genre, channel=filters.channel, stage=filters.stage, studio_id=filters.studio_id, sort=filters.sort, view='table') }}">台账表视图</a>
+       href="{{ url_for('pages.dramas_list', view='table', **query_args) }}">台账表视图</a>
   </div>
 </form>
 
@@ -82,7 +92,7 @@
 </div>
 {% elif filters.view == 'table' %}
 <div class="ledger-table-wrap">
-  <table class="ledger-table">
+  <table class="ledger-table catalog-table">
     <thead>
       <tr>
         <th>编号</th>
@@ -102,7 +112,9 @@
       {% for d in result['items'] %}
       <tr>
         <td class="mono text-muted">{{ d.drama_code }}</td>
-        <td><a href="{{ url_for('pages.drama_detail', drama_id=d.id) }}" style="font-weight:600;">{{ d.title }}</a></td>
+        <td><a href="{{ url_for('pages.drama_detail', drama_id=d.id) }}" style="font-weight:600;">{{ d.title }}</a>
+          <div class="catalog-review">{{ d.current_tier }}{{ readiness(d) }}</div>
+        </td>
         <td>{{ d.genre }} · {{ d.channel }}</td>
         <td>{{ d.studio.name if d.studio else "" }}</td>
         <td>
@@ -140,6 +152,7 @@
       </div>
       <h3 class="drama-card-title" title="{{ d.title }}">{{ d.title }}</h3>
       <div class="drama-card-sub">{{ d.genre }} · {{ d.channel }} · {{ d.episodes }}集 · {{ d.studio.name if d.studio else "" }}</div>
+      <div class="card-review">{{ d.current_tier }} {{ readiness(d) }}</div>
       <div class="drama-card-stats">
         <div>
           <span class="mini-metric-label">预算/实支</span>
@@ -164,7 +177,7 @@
 <nav class="pagination" aria-label="分页导航">
   {% for p in range(1, result.pages + 1) %}
     <a class="page-pill {% if p == result.page %}is-active{% endif %}"
-       href="{{ url_for('pages.dramas_list', q=filters.q, genre=filters.genre, channel=filters.channel, stage=filters.stage, studio_id=filters.studio_id, sort=filters.sort, view=filters.view, page=p) }}">
+       href="{{ url_for('pages.dramas_list', view=filters.view, page=p, **query_args) }}">
       {{ p }}
     </a>
   {% endfor %}

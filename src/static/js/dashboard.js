@@ -1,41 +1,24 @@
 /**
- * /analytics 数据洞察看板：实时拉取 /api/analytics/overview 并驱动 5 种 ECharts 5 动态图表。
+ * /analytics 数据洞察看板：实时拉取 /api/analytics/overview 并驱动 7 种 ECharts 5 动态图表。
  * 支持多维筛选、双主题即时换肤重绘与点击柱体/气泡直达剧目详情页。
  */
 (function () {
   const charts = {};
   let latestPayload = null;
+  let requestNumber = 0;
+  let compactLayout;
+  let snapshot = "";
+  let pending;
 
   function getThemePalette() {
-    const isDark =
-      (document.documentElement.getAttribute("data-theme") || "light") === "dark";
-    if (isDark) {
-      return {
-        textPrimary: "#EEECE6",
-        textSecondary: "#A59F95",
-        splitLine: "rgba(244, 241, 234, 0.10)",
-        tooltipBg: "#1C1F24",
-        tooltipBorder: "rgba(244, 241, 234, 0.18)",
-        accent: "#E04A3F",
-        positive: "#4BA38B",
-        warning: "#D9913B",
-        slate: "#7D95B3",
-        neutralBar: "#474A52",
-        series: ["#E04A3F", "#4BA38B", "#D9913B", "#7D95B3", "#B5836B", "#9A8EB8"],
-      };
-    }
+    const tokens = getComputedStyle(document.documentElement);
+    const read = name => tokens.getPropertyValue("--" + name).trim();
     return {
-      textPrimary: "#1B1917",
-      textSecondary: "#5C574F",
-      splitLine: "#E2DCD1",
-      tooltipBg: "#FFFDF9",
-      tooltipBorder: "#C5BEB1",
-      accent: "#C83226",
-      positive: "#2E6F5E",
-      warning: "#B4691E",
-      slate: "#4E6882",
-      neutralBar: "#B8B0A2",
-      series: ["#C83226", "#2E6F5E", "#B4691E", "#4E6882", "#8E5A3C", "#6E6A63"],
+      textPrimary: read("text-primary"), textSecondary: read("text-secondary"),
+      splitLine: read("border-hairline"), subtle: read("bg-subtle"),
+      tooltipBg: read("bg-elevated"), tooltipBorder: read("border-strong"),
+      accent: read("accent"), positive: read("sem-positive"), neutralBar: read("chart-bar"),
+      series: ["accent", "sem-positive", "sem-warning", "chart-slate", "chart-clay", "chart-last"].map(read),
     };
   }
 
@@ -43,18 +26,25 @@
     const dom = document.getElementById(elId);
     if (!dom || typeof echarts === "undefined") return null;
     if (!charts[key]) {
-      charts[key] = echarts.init(dom);
+      charts[key] = echarts.init(dom, {
+        animation: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+        animationDuration: 360,
+        animationEasing: "cubicOut",
+      });
     }
     return charts[key];
   }
 
   function updateSummaryKPIs(summary) {
+    const amount = (value, digits) => value.toLocaleString("zh-CN", {
+      minimumFractionDigits: digits, maximumFractionDigits: digits,
+    }) + " 万";
     const map = {
       kpiMatched: `${summary.matched_count} 部`,
-      kpiPlanned: `${summary.total_planned.toFixed(1)} 万`,
-      kpiActual: `${summary.total_actual.toFixed(1)} 万`,
-      kpiRevenue: `${summary.total_revenue.toFixed(1)} 万`,
-      kpiAvgHeat: `${summary.avg_heat.toLocaleString()} 万`,
+      kpiPlanned: amount(summary.total_planned, 1),
+      kpiActual: amount(summary.total_actual, 1),
+      kpiRevenue: amount(summary.total_revenue, 2),
+      kpiAvgHeat: amount(summary.avg_heat, 0),
       kpiAvgRoi: `${summary.avg_roi.toFixed(2)}x`,
       kpiOverCount: `超支剧目 ${summary.over_budget_count} 部`,
     };
@@ -64,15 +54,22 @@
     });
   }
 
-  function renderAllCharts(data) {
-    const p = getThemePalette();
-    const commonTooltip = {
+  function tooltipStyle(p) {
+    return {
+      confine: true,
+      extraCssText: "max-width: min(286px, 74vw);white-space:normal;overflow-wrap:anywhere",
       backgroundColor: p.tooltipBg,
       borderColor: p.tooltipBorder,
       borderWidth: 1,
       textStyle: { color: p.textPrimary, fontSize: 12.5 },
     };
+  }
 
+  function renderAllCharts(data) {
+    const p = getThemePalette();
+    // resize 会异步恢复上次悬浮框。先清除悬停坐标，避免回款同步重建图表后再访问旧 DOM。
+    Object.values(charts).forEach(chart => chart.dispatchAction({ type: "hideTip" }));
+    const commonTooltip = tooltipStyle(p);
     /* 1. 分组对比柱状图：核定预算 vs 实际支出（超支项自动标红果朱砂赤） */
     const cBudget = ensureChart("budget", "chartBudgetCompare");
     if (cBudget) {
@@ -88,9 +85,9 @@
               const idx = params[0].dataIndex;
               const full = b.full_titles[idx] || params[0].name;
               const rate = b.overrun_rates[idx];
-              const badge = rate > 0 ? `超支 +${rate}%` : `结余 ${rate}%`;
+              const badge = rate > 0 ? `超支 +${rate}%` : `结余 ${Math.abs(rate)}%`;
               return (
-                `<div style="font-weight:600;margin-bottom:4px;">${full}</div>` +
+                `<div style="font-weight:600;margin-bottom:4px;">${echarts.format.encodeHTML(full)}</div>` +
                 `核定预算：<b>${b.planned[idx]} 万</b><br/>` +
                 `实际支出：<b>${b.actual[idx]} 万</b><br/>` +
                 `控管结果：<span style="color:${rate > 0 ? p.accent : p.positive};font-weight:600;">${badge}</span><br/>` +
@@ -103,12 +100,12 @@
             right: 8,
             textStyle: { color: p.textSecondary, fontSize: 12 },
           },
-          grid: { left: 68, right: 18, top: 40, bottom: 60 },
+          grid: { left: 42, right: 14, top: 48, bottom: 76 },
           xAxis: {
             type: "category",
             data: b.full_titles.map((t) => (t.length <= 6 ? t : t.slice(0, 6) + "…")),
             axisLine: { lineStyle: { color: p.splitLine } },
-            axisLabel: { color: p.textSecondary, fontSize: 11.5, rotate: 24, interval: 0 },
+            axisLabel: { color: p.textSecondary, fontSize: 11.5, rotate: 38, hideOverlap: true },
           },
           yAxis: {
             type: "value",
@@ -126,7 +123,7 @@
               data: b.planned,
             },
             {
-              name: "实际支出（红超支/青可控）",
+              name: "实际支出",
               type: "bar",
               barMaxWidth: 18,
               itemStyle: { color: p.accent, borderRadius: [4, 4, 0, 0] },
@@ -160,10 +157,10 @@
           legend: {
             top: 2,
             left: "center",
-            itemGap: 24,
+            itemGap: 10,
             textStyle: { color: p.textSecondary, fontSize: 12 },
           },
-          grid: { left: 56, right: 62, top: 52, bottom: 32 },
+          grid: { left: 56, right: 62, top: 68, bottom: 32 },
           xAxis: {
             type: "category",
             data: m.months,
@@ -189,10 +186,10 @@
           ],
           series: [
             {
-              name: "月度分账收入(万)",
+              name: "月度分账",
               type: "line",
               smooth: true,
-              symbolSize: 7,
+              symbol: "circle", symbolSize: 7,
               lineStyle: { width: 2.5, color: p.accent },
               itemStyle: { color: p.accent },
               areaStyle: {
@@ -204,11 +201,11 @@
               data: m.total_revenue,
             },
             {
-              name: "平均峰值热度(万)",
+              name: "平均热度",
               type: "line",
               yAxisIndex: 1,
               smooth: true,
-              symbolSize: 7,
+              symbol: "circle", symbolSize: 7,
               lineStyle: { width: 2.2, type: "dashed", color: p.positive },
               itemStyle: { color: p.positive },
               data: m.avg_heat,
@@ -262,7 +259,7 @@
                     剧本版权: "剧本",
                     主演片酬: "片酬",
                     服化道置景: "服化道",
-                    摄影灯光器材: "摄影器材",
+                    摄影灯光器材: "摄影",
                     后期剪辑特效: "后期特效",
                     宣发投流素材: "宣发投流",
                   };
@@ -300,7 +297,7 @@
             formatter(params) {
               const m = params.data.meta;
               return (
-                `<div style="font-weight:600;margin-bottom:4px;">${m.title}（${m.code}）</div>` +
+                `<div style="font-weight:600;margin-bottom:4px;">${echarts.format.encodeHTML(m.title)}（${echarts.format.encodeHTML(m.code)}）</div>` +
                 `题材赛道：${m.genre} · ${m.stage}<br/>` +
                 `实际投入：<b>${m.actual_cost} 万</b><br/>` +
                 `红果峰值热度：<b>${m.heat} 万</b><br/>` +
@@ -314,7 +311,7 @@
             right: 8,
             textStyle: { color: p.textSecondary, fontSize: 11.5 },
           },
-          grid: { left: 54, right: 24, top: 42, bottom: 42 },
+          grid: { left: 54, right: 24, top: 84, bottom: 42 },
           xAxis: {
             type: "value",
             name: "实际投入(万)",
@@ -363,12 +360,12 @@
             textStyle: { color: p.textSecondary, fontSize: 11.5 },
           },
           radar: {
-            center: ["50%", "44%"],
-            radius: "62%",
+            center: ["50%", "40%"],
+            radius: "53%",
             indicator: r.indicators,
             axisName: { color: p.textSecondary, fontSize: 12 },
             splitLine: { lineStyle: { color: p.splitLine } },
-            splitArea: { areaStyle: { color: ["transparent", p.splitLine + "26"] } },
+            splitArea: { areaStyle: { color: ["transparent", p.subtle] } },
             axisLine: { lineStyle: { color: p.splitLine } },
           },
           series: [
@@ -388,66 +385,188 @@
         true
       );
     }
+
+    renderCompliance(data, p, commonTooltip);
+    renderCashflow(data.revenue_cashflow, p, commonTooltip);
   }
 
-  async function fetchAndRender() {
-    const genre = document.getElementById("filterGenre")?.value || "";
-    const channel = document.getElementById("filterChannel")?.value || "";
-    const stage = document.getElementById("filterStage")?.value || "";
-    const params = new URLSearchParams();
-    if (genre) params.set("genre", genre);
-    if (channel) params.set("channel", channel);
-    if (stage) params.set("stage", stage);
-
-    const statusEl = document.getElementById("analyticsSyncStatus");
-    if (statusEl) statusEl.textContent = "正在实时聚合数据库…";
-
-    try {
-      const resp = await fetch(`/api/analytics/overview?${params.toString()}`);
-      const json = await resp.json();
-      if (!json.ok) throw new Error(json.error || "统计接口异常");
-      latestPayload = json.data;
-      updateSummaryKPIs(latestPayload.summary);
-      renderAllCharts(latestPayload);
-      if (statusEl) {
-        const now = new Date();
-        const hh = String(now.getHours()).padStart(2, "0");
-        const mm = String(now.getMinutes()).padStart(2, "0");
-        const ss = String(now.getSeconds()).padStart(2, "0");
-        statusEl.textContent = `实时联动 SQLite · 更新于 ${hh}:${mm}:${ss}`;
+  function renderCompliance(data, p, commonTooltip) {
+    const chart = ensureChart("compliance", "chartCompliance");
+    if (chart) {
+      const { studios, status_counts, distribution } = data.compliance_distribution;
+      document.getElementById("auditCounts").replaceChildren(
+        ...["待自检", "平台初审", "省局复审", "审定通过", "需整改"].map(status => {
+          const span = document.createElement("span");
+          span.textContent = status + " " + status_counts[status] + " 部";
+          return span;
+        })
+      );
+      const compact = chart.getWidth() < 490;
+      compactLayout = compact;
+      chart.off("click");
+      chart.on("click", "series.bar", ({dataIndex}) => {
+        const id = studios[dataIndex]?.studio_id;
+        if (id) location.assign("/dramas?studio_id=" + id);
+      });
+      const labels = studios.map(s => {
+        const lines = s.name.match(compact ? /[\s\S]{1,8}/gu : /[\s\S]{1,16}/gu);
+        const roi = s.monetized_count ? s.avg_roi.toFixed(2) + "x" : "暂无分账";
+        return lines.join("\n") + (compact ? "\n" : "    ") + roi;
+      });
+      const maxLines = Math.max(1, ...labels.map(l => l.split("\n").length));
+      const top = compact ? 76 : 42;
+      const height = top + 42 + Math.max(100, studios.length * Math.max(34, maxLines * 16 + 10));
+      chart.getDom().style.height = height + "px";
+      chart.resize();
+      if (!studios.length) {
+        chart.setOption({ title: { text: "当前筛选下暂无剧目", left: "center", top: "middle",
+          textStyle: { color: p.textSecondary, fontSize: 14 } } }, true);
+        return;
       }
+      const groups = ["三类自审", "二类省局", "一类重点", "越线提级"];
+      chart.setOption({
+        color: [p.neutralBar, p.textSecondary, p.textPrimary, p.accent],
+        tooltip: { ...commonTooltip, trigger: "axis", confine: true, axisPointer: { type: "shadow" },
+          formatter(params) {
+            const s = studios[params[0].dataIndex];
+            return echarts.format.encodeHTML(s.name) + " · " + s.count + " 部<br/>" +
+              params.map(v => v.marker + v.seriesName + " " + v.value + " 部").join("<br/>") +
+              "<br/>有分账 " + s.monetized_count + " 部<br/>点击查看该厂牌剧目";
+          }
+        },
+        legend: { top: 0, itemWidth: 12, itemHeight: 9, itemGap: 12, selectedMode: false,
+          textStyle: { color: p.textSecondary, fontSize: 12 },
+          formatter: name => name + " " + distribution[name] },
+        grid: { left: 0, right: 12, top, bottom: 8, containLabel: true },
+        xAxis: { type: "value", minInterval: 1, splitNumber: compact ? 2 : 5,
+          splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } },
+          axisLabel: { color: p.textSecondary, hideOverlap: true } },
+        yAxis: { type: "category", inverse: true, data: labels,
+          axisLine: { show: false }, axisTick: { show: false },
+          axisLabel: { color: p.textPrimary, fontSize: 12, interval: 0, margin: 12, lineHeight: 16 } },
+        series: groups.map(name => ({
+          name, type: "bar", stack: "tiers", barMaxWidth: 16,
+          data: studios.map(s => s.distribution[name]),
+        })),
+      }, true);
+    }
+  }
+
+  function renderCashflow(flow, p, tooltip) {
+    const empty = flow.months.length === 0;
+    document.getElementById("cashflowEmpty").hidden = !empty;
+    document.getElementById("chartRevenueCashflow").hidden = empty;
+    if (empty) return;
+    const chart = ensureChart("cashflow", "chartRevenueCashflow");
+    const names = ["IAA广告分账", "保底买断", "阶梯激励", "版权二轮"];
+    const colors = [p.series[3], p.neutralBar, p.positive, p.series[4]];
+    const axisLabel = { color: p.textSecondary, fontSize: 11, hideOverlap: true };
+    chart.resize();
+    chart.setOption({
+      legend: { top: 0, itemWidth: 13, itemHeight: 9, itemGap: 12, selectedMode: false, textStyle: axisLabel },
+      grid: { top: 78, left: 46, right: 46, bottom: 36 },
+      tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" },
+        formatter(items) {
+          const i = items[0].dataIndex;
+          const money = n => n.toFixed(2) + " 万元";
+          return ["<b>" + flow.months[i] + " 结算</b>",
+            ...items.filter(v => v.seriesType === "bar").map(v => v.marker + v.seriesName + "　" + money(v.value)),
+            "已到账　" + money(flow.received[i]), "对账中　" + money(flow.reconciling[i]),
+            "累计回款率　<b>" + flow.cumulative_collection_rate[i].toFixed(2) + "%</b>"
+          ].join("<br>");
+        }
+      },
+      xAxis: { type: "category", data: flow.months, axisLabel, axisTick: { show: false },
+        axisLine: { lineStyle: { color: p.splitLine } } },
+      yAxis: [
+        { type: "value", name: "万元", nameTextStyle: axisLabel, axisLabel,
+          splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } } },
+        { type: "value", min: 0, max: 100, axisLabel: { ...axisLabel, formatter: "{value}%" },
+          splitLine: { show: false } }
+      ],
+      series: [
+        ...names.map((name, i) => ({ name, type: "bar", stack: "分账", barMaxWidth: 48,
+          itemStyle: { color: colors[i] }, data: flow.channels[name] })),
+        { name: "累计回款率", type: "line", yAxisIndex: 1, smooth: 0.25, symbol: "circle",
+          symbolSize: 6, itemStyle: { color: p.accent }, data: flow.cumulative_collection_rate }
+      ]
+    }, true);
+  }
+
+  const filters = { genre: "filterGenre", channel: "filterChannel", stage: "filterStage" };
+  async function fetchAndRender() {
+    const params = new URLSearchParams();
+    for (const [name, id] of Object.entries(filters)) {
+      const value = document.getElementById(id).value;
+      if (value) params.set(name, value);
+    }
+    const url = new URL(location.href);
+    url.search = params.toString();
+    if (url.href !== location.href) history.replaceState(history.state, "", url);
+    const status = document.getElementById("analyticsSyncStatus");
+    const requestId = ++requestNumber;
+    pending?.abort();
+    pending = new AbortController();
+    try {
+      const response = await fetch("/api/analytics/overview?" + params, { signal: pending.signal });
+      const json = await response.json();
+      if (requestId !== requestNumber) return;
+      if (!json.ok) throw new Error(json.error);
+      const next = JSON.stringify(json.data);
+      if (next !== snapshot) {
+        latestPayload = json.data;
+        updateSummaryKPIs(latestPayload.summary);
+        const s = latestPayload.readiness_summary;
+        document.getElementById("durationPass").textContent = s.duration_compliant + "/" + s.total + " 部";
+        document.getElementById("aiProofCount").textContent = "含 AI " + s.ai_count + " 部，证明齐备 " + s.ai_proof_complete + " 部";
+        document.getElementById("readyRate").textContent = s.total ? s.ready_rate.toFixed(1) + "%" : "—";
+        renderAllCharts(latestPayload);
+        // 首次取数后厂牌图会按行数增高，重新定位从回款台账直达的账期图。
+        if (!snapshot && location.hash === "#cashflowPanel") {
+          document.getElementById("cashflowPanel").scrollIntoView({ behavior: "instant" });
+        }
+        snapshot = next;
+      }
+      status.textContent = "已同步 " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
     } catch (err) {
-      if (statusEl) statusEl.textContent = `数据加载失败：${err.message}`;
+      if (requestId === requestNumber) status.textContent = "同步失败，请刷新重试";
     }
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    if (!document.getElementById("analyticsRoot")) return;
-
-    ["filterGenre", "filterChannel", "filterStage"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.addEventListener("change", fetchAndRender);
-    });
-
-    const resetBtn = document.getElementById("filterResetBtn");
-    if (resetBtn) {
-      resetBtn.addEventListener("click", () => {
-        ["filterGenre", "filterChannel", "filterStage"].forEach((id) => {
-          const el = document.getElementById(id);
-          if (el) el.value = "";
-        });
-        fetchAndRender();
-      });
+    const params = new URLSearchParams(location.search);
+    for (const [name, id] of Object.entries(filters)) {
+      const select = document.getElementById(id);
+      select.value = params.get(name) || "";
+      if (select.selectedIndex < 0) select.selectedIndex = 0;
+      select.addEventListener("change", fetchAndRender);
     }
-
+    document.getElementById("filterResetBtn").addEventListener("click", () => {
+      Object.values(filters).forEach(id => document.getElementById(id).selectedIndex = 0);
+      fetchAndRender();
+    });
     window.addEventListener("frameledger:themechange", () => {
       if (latestPayload) renderAllCharts(latestPayload);
     });
-
+    let resizeTimer;
     window.addEventListener("resize", () => {
-      Object.values(charts).forEach((inst) => inst && inst.resize());
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        Object.values(charts).forEach(chart => {
+          if (!chart.getDom().hidden) chart.resize();
+        });
+        if (charts.compliance && (charts.compliance.getWidth() < 490) !== compactLayout) {
+          const p = getThemePalette();
+          renderCompliance(latestPayload, p, tooltipStyle(p));
+        }
+      }, 150);
     });
-
+    let lastFocus = 0;
+    window.addEventListener("focus", () => {
+      if (Date.now() - lastFocus < 1500) return;
+      lastFocus = Date.now();
+      fetchAndRender();
+    });
     fetchAndRender();
   });
 })();

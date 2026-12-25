@@ -1,10 +1,10 @@
-"""动态数据可视化强联动测试：验证 5 大图表 JSON 严格源自 SQLite 且随 CRUD 实时变化。"""
+"""动态数据可视化强联动测试：验证 7 大图表 JSON 严格源自 SQLite 且随 CRUD 实时变化。"""
 
 from __future__ import annotations
 
 
-def test_analytics_overview_contains_all_five_chart_datasets(client):
-    """TC-18：/api/analytics/overview 返回全部 5 种图表非空聚合数据集。"""
+def test_analytics_overview_contains_all_seven_chart_datasets(client):
+    """TC-18：/api/analytics/overview 返回全部 7 种图表非空聚合数据集。"""
     resp = client.get("/api/analytics/overview")
     assert resp.status_code == 200
     data = resp.get_json()["data"]
@@ -15,6 +15,9 @@ def test_analytics_overview_contains_all_five_chart_datasets(client):
     assert len(data["cost_structure"]) == 6
     assert len(data["roi_scatter"]) >= 20
     assert len(data["genre_radar"]["series"]) == 6
+    assert len(data["compliance_distribution"]["studios"]) == 10
+    assert len(data["revenue_cashflow"]["channels"]) == 4
+    assert data["revenue_cashflow"]["months"]
 
 
 def test_analytics_filter_by_genre_and_stage(client):

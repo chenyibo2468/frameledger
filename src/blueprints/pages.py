@@ -1,23 +1,37 @@
-"""页面视图蓝图：负责 7 个独立 HTML 页面的渲染与表单 CRUD 交互闭环。"""
+"""页面视图蓝图：负责 9 个独立 HTML 页面的渲染与表单 CRUD 交互闭环。"""
 
 from __future__ import annotations
 
 from datetime import date
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
+from src.security import _safe_redirect_target
 from src.models import (
+    AI_PROOFS,
+    AUDIT_CHECKS,
+    AUDIT_STATUSES,
+    REGULATORY_TIERS,
+    REVENUE_CHANNELS,
+    REVENUE_STATUSES,
     BUDGET_CATEGORY_CHOICES,
     CHANNEL_CHOICES,
     GENRE_CHOICES,
-    PALETTE_CHOICES,
     SCHEDULE_STATUS_CHOICES,
     STAGE_CHOICES,
     TIER_CHOICES,
     Drama,
 )
 from src.services.analytics_service import get_drama_cost_breakdown, get_home_summary
+from src.services.audit_service import list_audit_logs
+from src.services.compliance_service import compliance_row, list_compliance, update_compliance
+from src.services.revenue_service import (
+    create_revenue_entry, delete_revenue_entry, list_revenues, update_revenue_status,
+)
 from src.services.drama_service import (
+    COVER_PALETTES,
     ServiceValidationError,
+    catalog_filters,
+    schedule_status_counts,
     create_budget_entry,
     create_drama,
     create_schedule,
@@ -30,6 +44,7 @@ from src.services.drama_service import (
     list_dramas,
     list_schedules,
     list_studios,
+    next_drama_code,
     update_drama,
     update_schedule_status,
     update_studio,
@@ -57,7 +72,13 @@ def dramas_list():
     studio_id = request.args.get("studio_id", type=int)
     page = request.args.get("page", 1, type=int)
 
+    try:
+        extra = catalog_filters(request.args)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return redirect(url_for("pages.dramas_list"))
     result = list_dramas(
+        **extra, include_schedules=False, include_revenues=False,
         keyword=keyword,
         genre=genre,
         channel=channel,
@@ -71,6 +92,10 @@ def dramas_list():
     return render_template(
         "dramas.html",
         result=result,
+        tiers=REGULATORY_TIERS,
+        extra=extra,
+        query_args={key: request.args[key] for key in (*extra, "q", "genre", "channel", "stage", "studio_id", "sort")
+                    if request.args.get(key)},
         studios=studios,
         filters={
             "q": keyword,
@@ -93,8 +118,10 @@ def drama_create():
     """页面 4A：立项新建短剧工作台。"""
     studios = list_studios()
     form_data = {
-        "drama_code": f"HG-2026-{Drama.query.count() + 1:02d}",
+        "drama_code": next_drama_code(),
         "episodes": 80,
+        "min_episode_seconds": 75,
+        "has_ai_content": False,
         "genre": "甜宠",
         "channel": "女频",
         "stage": "筹备立项",
@@ -127,7 +154,7 @@ def drama_create():
         genres=GENRE_CHOICES,
         channels=CHANNEL_CHOICES,
         stages=STAGE_CHOICES,
-        palettes=PALETTE_CHOICES,
+        cover_palettes=COVER_PALETTES,
         active_nav="dramas",
     )
 
@@ -146,10 +173,17 @@ def drama_detail(drama_id: int):
         "drama_detail.html",
         drama=drama,
         cost_breakdown=cost_breakdown,
+        stages=STAGE_CHOICES,
+        checks=AUDIT_CHECKS,
+        audit=compliance_row(drama),
+        proofs=AI_PROOFS,
+        audit_logs=list_audit_logs(drama_id=drama.id, per_page=20)["data"],
         next_shoot_day=next_day,
         today_str=date.today().isoformat(),
         schedule_statuses=SCHEDULE_STATUS_CHOICES,
         budget_categories=BUDGET_CATEGORY_CHOICES,
+        revenue_channels=REVENUE_CHANNELS,
+        revenue_statuses=REVENUE_STATUSES,
         active_nav="dramas",
     )
 
@@ -170,7 +204,10 @@ def drama_edit(drama_id: int):
         "genre": drama.genre,
         "channel": drama.channel,
         "episodes": drama.episodes,
+        "min_episode_seconds": drama.min_episode_seconds,
+        "has_ai_content": drama.has_ai_content,
         "stage": drama.stage,
+        "is_special": drama.is_special,
         "start_date": drama.start_date.isoformat() if drama.start_date else "",
         "release_date": drama.release_date.isoformat() if drama.release_date else "",
         "budget_planned": f"{drama.budget_planned:.2f}",
@@ -202,7 +239,7 @@ def drama_edit(drama_id: int):
         genres=GENRE_CHOICES,
         channels=CHANNEL_CHOICES,
         stages=STAGE_CHOICES,
-        palettes=PALETTE_CHOICES,
+        cover_palettes=COVER_PALETTES,
         active_nav="dramas",
     )
 
@@ -212,7 +249,7 @@ def drama_delete_post(drama_id: int):
     """删除剧目及其关联通告与成本流水。"""
     try:
         title = delete_drama(drama_id)
-        flash(f"已删除短剧《{title}》及其关联通告与成本流水", "success")
+        flash(f"已删除短剧《{title}》及其关联通告、成本流水、回款流水与合规备案", "success")
     except ServiceValidationError as err:
         flash(err.message, "error")
     return redirect(url_for("pages.dramas_list"))
@@ -232,7 +269,7 @@ def drama_add_schedule(drama_id: int):
 @pages_bp.route("/schedules/<int:schedule_id>/status", methods=["POST"])
 def schedule_change_status(schedule_id: int):
     """快速切换通告状态（待拍摄/拍摄中/已杀青/延期）。"""
-    next_url = request.form.get("next") or url_for("pages.schedules_board")
+    next_url = _safe_redirect_target(request.form.get("next"), url_for("pages.schedules_board"))
     new_status = request.form.get("status", "").strip()
     try:
         sch = update_schedule_status(schedule_id, new_status)
@@ -249,10 +286,10 @@ def schedule_delete_post(schedule_id: int):
     try:
         drama_id = delete_schedule(schedule_id)
         flash("已删除该条拍摄通告", "success")
-        return redirect(next_url or url_for("pages.drama_detail", drama_id=drama_id))
+        return redirect(_safe_redirect_target(next_url, url_for("pages.drama_detail", drama_id=drama_id)))
     except ServiceValidationError as err:
         flash(err.message, "error")
-        return redirect(next_url or url_for("pages.schedules_board"))
+        return redirect(_safe_redirect_target(next_url, url_for("pages.schedules_board")))
 
 
 @pages_bp.route("/dramas/<int:drama_id>/budget-entries", methods=["POST"])
@@ -281,9 +318,74 @@ def budget_delete_post(entry_id: int):
         return redirect(url_for("pages.dramas_list"))
 
 
+def _revenue_filters():
+    """登记、状态切换、撤销和 CSV 导出沿用同一组台账筛选。"""
+    return {k: request.args[k] for k in ("q", "status", "channel_type", "drama_id") if request.args.get(k)}
+
+
+def _revenue_return(drama_id=None):
+    if drama_id and request.form.get("source") != "ledger":
+        return redirect(url_for("pages.drama_detail", drama_id=drama_id, _anchor="revenue-panel"))
+    return redirect(url_for("pages.revenues", **_revenue_filters()))
+
+
+@pages_bp.get("/revenues")
+def revenues():
+    """页面 9：全局分账回款台账。"""
+    try:
+        result = list_revenues(request.args)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return redirect(url_for("pages.revenues"))
+    return render_template(
+        "revenues.html", **result, form_data=request.form, query_args=_revenue_filters(),
+        active_nav="revenues", today_str=date.today().isoformat(),
+        revenue_channels=REVENUE_CHANNELS, revenue_statuses=REVENUE_STATUSES,
+    )
+
+
+@pages_bp.post("/revenues")
+@pages_bp.post("/dramas/<int:drama_id>/revenue-entries")
+def drama_add_revenue(drama_id=None):
+    target = drama_id or request.form.get("drama_id", type=int)
+    try:
+        if not target or not 0 < target < 2**63:
+            raise ServiceValidationError("请选择回款所属剧目", "drama_id")
+        entry = create_revenue_entry(target, request.form.to_dict())
+        flash(f"已登记 {entry.settlement_month}「{entry.channel_type}」{entry.amount:.2f} 万元，"
+              "已同步重算总分账与净 ROI", "success")
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        if drama_id is None:
+            return revenues()
+    return _revenue_return(drama_id)
+
+
+@pages_bp.post("/revenue-entries/<int:entry_id>/status")
+def revenue_change_status(entry_id: int):
+    try:
+        entry = update_revenue_status(entry_id, request.form.to_dict())
+        flash(f"《{entry.drama.title}》{entry.amount:.2f} 万元回款已更新为「{entry.status}」", "success")
+        return _revenue_return(entry.drama_id)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return _revenue_return(request.form.get("drama_id", type=int))
+
+
+@pages_bp.post("/revenue-entries/<int:entry_id>/delete")
+def revenue_delete_post(entry_id: int):
+    try:
+        drama = delete_revenue_entry(entry_id)
+        flash(f"已撤销《{drama.title}》该笔回款，已同步重算总分账与净 ROI", "success")
+        return _revenue_return(drama.id)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return _revenue_return()
+
+
 @pages_bp.route("/analytics")
 def analytics_dashboard():
-    """页面 5：红果制片与分账数据洞察看板（5 种实时联动 ECharts 动态图表）。"""
+    """页面 5：红果制片与分账数据洞察看板（7 种实时联动 ECharts 动态图表）。"""
     return render_template(
         "analytics.html",
         genres=GENRE_CHOICES,
@@ -304,9 +406,9 @@ def studios_hub():
         except ServiceValidationError as err:
             flash(err.message, "error")
 
-    studios = list_studios()
+    studios = list_studios(with_metrics=True)
     return render_template(
-        "studios.html",
+        "studios.html", form_data=request.form,
         studios=studios,
         tiers=TIER_CHOICES,
         active_nav="studios",
@@ -321,6 +423,12 @@ def studio_edit_post(studio_id: int):
         flash(f"已更新厂牌「{studio.name}」信息", "success")
     except ServiceValidationError as err:
         flash(err.message, "error")
+        if err.status_code == 400:
+            return render_template(
+                "studios.html", studios=list_studios(with_metrics=True), tiers=TIER_CHOICES,
+                active_nav="studios", edit_id=studio_id, edit_error=err.message, form_data={},
+                edit_data={k: v for k, v in request.form.items() if k != "csrf_token"},
+            )
     return redirect(url_for("pages.studios_hub"))
 
 
@@ -338,6 +446,7 @@ def studio_delete_post(studio_id: int):
 @pages_bp.route("/schedules", methods=["GET", "POST"])
 def schedules_board():
     """页面 7：全局片场通告日历与排期调度中心。"""
+    filters = {k: request.args[k] for k in ("status", "drama_id") if request.args.get(k)}
     if request.method == "POST":
         drama_id = request.form.get("drama_id", type=int)
         if not drama_id:
@@ -346,7 +455,7 @@ def schedules_board():
             try:
                 sch = create_schedule(drama_id, request.form.to_dict())
                 flash(f"已发布通告：Day {sch.shoot_day}（{sch.scene_range}）", "success")
-                return redirect(url_for("pages.schedules_board"))
+                return redirect(url_for("pages.schedules_board", **filters))
             except ServiceValidationError as err:
                 flash(err.message, "error")
 
@@ -355,13 +464,10 @@ def schedules_board():
     schedules = list_schedules(status=status, drama_id=drama_id)
     all_dramas = Drama.query.order_by(Drama.drama_code.desc()).all()
 
-    status_counts = {s: 0 for s in SCHEDULE_STATUS_CHOICES}
-    for s in list_schedules():
-        if s.status in status_counts:
-            status_counts[s.status] += 1
+    status_counts = schedule_status_counts()
 
     return render_template(
-        "schedules.html",
+        "schedules.html", form_data=request.form, query_args=filters,
         schedules=schedules,
         dramas=all_dramas,
         status_counts=status_counts,
@@ -371,3 +477,36 @@ def schedules_board():
         today_str=date.today().isoformat(),
         active_nav="schedules",
     )
+
+
+@pages_bp.get("/compliance")
+def compliance():
+    """页面 8：审核台账与越线提级预警。"""
+    try:
+        result = list_compliance(request.args)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return redirect(url_for("pages.compliance"))
+    return render_template(
+        "compliance.html", **result, active_nav="compliance",
+        statuses=AUDIT_STATUSES, tiers=REGULATORY_TIERS, checks=AUDIT_CHECKS, proofs=AI_PROOFS,
+    )
+
+
+@pages_bp.post("/compliance/<int:drama_id>/update")
+def compliance_update(drama_id: int):
+    data = request.form.to_dict()
+    try:
+        if not {"filing_code", "reviewer", "audit_status"}.issubset(data):
+            raise ServiceValidationError("请完整填写备案号、审核责任人与审核状态")
+        data.pop("csrf_token", None)
+        # 非 AI 项目的证明区不提交，保留已有归档。
+        fields = (*AUDIT_CHECKS, *AI_PROOFS) if "ai_proof_ref" in data else AUDIT_CHECKS
+        for field in fields:
+            data.setdefault(field, "0")
+        audit = update_compliance(drama_id, data)
+        flash(f"已更新《{audit.drama.title}》合规档案，当前状态为「{audit.audit_status}」", "success")
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+    filters = {k: request.args[k] for k in ("q", "tier", "status", "warning", "rectify", "blocked", "ai_only") if k in request.args}
+    return redirect(url_for("pages.compliance", **filters))

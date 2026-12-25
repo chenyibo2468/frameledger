@@ -1,0 +1,28 @@
+{% macro checks_view(audit, checks, expanded=false) -%}
+<div class="audit-marks {% if expanded %}expanded{% endif %}">
+  {% for field, label in checks.items() %}
+    {% set passed = audit[field] %}
+    {% set description = label ~ ('已达标' if passed else '未达标') %}
+    <span title="{{ description }}" aria-label="{{ description }}" role="img" class="{% if not passed %}is-failed{% endif %}">
+      <b>{{ '✓' if passed else '×' }}</b>{% if expanded %}{{ label }}{% endif %}
+    </span>
+  {% endfor %}
+</div>
+{%- endmacro %}
+
+{% macro status_badge(status) -%}
+<span class="badge {{ 'badge-accent' if status == '需整改' else 'badge-positive' if status == '审定通过' else 'badge-neutral' }}"><span class="badge-dot"></span>{{ status }}</span>
+{%- endmacro %}
+
+{% macro readiness(row) -%}
+<span class="submission {{ 'blocked' if not row.submission_ready }}" title="{{ row.submission_blockers|join('；') }}">
+  {{ '提审就绪' if row.submission_ready else '提审阻断' }}
+</span>
+{%- endmacro %}
+
+{% macro proof_progress(row) -%}
+{% if row.has_ai_content %}
+  {% set count = row.ai_proof_console|int + row.ai_proof_assets|int + row.ai_proof_prompts|int + row.ai_proof_clips|int %}
+  <span class="{{ 'text-accent' if count < 4 }}">{{ 'AI 4/4' if count == 4 else 'AI 缺' ~ (4-count) }}</span>
+{% else %}无 AI{% endif %}
+{%- endmacro %}
