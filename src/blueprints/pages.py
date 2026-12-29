@@ -1,4 +1,4 @@
-"""页面视图蓝图：负责 9 个独立 HTML 页面的渲染与表单 CRUD 交互闭环。"""
+"""页面视图蓝图：负责 10 个独立 HTML 页面的渲染与表单 CRUD 交互闭环。"""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from src.models import (
     Drama,
 )
 from src.services.analytics_service import get_drama_cost_breakdown, get_home_summary
-from src.services.audit_service import list_audit_logs
+from src.services.audit_service import ACTION_LABELS, ENTITY_LABELS, audit_filters, audit_summary, list_audit_logs
 from src.services.compliance_service import compliance_row, list_compliance, update_compliance
 from src.services.revenue_service import (
     create_revenue_entry, delete_revenue_entry, list_revenues, update_revenue_status,
@@ -30,6 +30,7 @@ from src.services.revenue_service import (
 from src.services.drama_service import (
     COVER_PALETTES,
     ServiceValidationError,
+    _parse_int,
     catalog_filters,
     schedule_status_counts,
     create_budget_entry,
@@ -53,6 +54,23 @@ from src.services.drama_service import (
 pages_bp = Blueprint("pages", __name__)
 
 
+@pages_bp.before_request
+def _check_path_ids():
+    if any(isinstance(v, int) and not 0 < v < 2**63 for v in request.view_args.values()):
+        return render_template("error.html", code=404, message="编号超出有效范围，请从台账重新选择。"), 404
+
+
+def _positive_int(source, key, default=None):
+    raw = source.get(key)
+    if raw in (None, ""):
+        return default
+    try:
+        return _parse_int(raw, "页码" if key == "page" else "编号", 1, 2**63 - 1)
+    except ServiceValidationError as err:
+        flash(err.message, "error")
+        return default
+
+
 @pages_bp.route("/")
 def index():
     """页面 1：策展总览首页。"""
@@ -69,8 +87,8 @@ def dramas_list():
     stage = request.args.get("stage", "").strip()
     sort_by = request.args.get("sort", "heat_desc").strip()
     view_mode = request.args.get("view", "grid").strip()
-    studio_id = request.args.get("studio_id", type=int)
-    page = request.args.get("page", 1, type=int)
+    studio_id = _positive_int(request.args, "studio_id")
+    page = _positive_int(request.args, "page", 1)
 
     try:
         extra = catalog_filters(request.args)
@@ -95,7 +113,7 @@ def dramas_list():
         tiers=REGULATORY_TIERS,
         extra=extra,
         query_args={key: request.args[key] for key in (*extra, "q", "genre", "channel", "stage", "studio_id", "sort")
-                    if request.args.get(key)},
+                    if request.args.get(key) and (key != "studio_id" or studio_id)},
         studios=studios,
         filters={
             "q": keyword,
@@ -177,6 +195,7 @@ def drama_detail(drama_id: int):
         checks=AUDIT_CHECKS,
         audit=compliance_row(drama),
         proofs=AI_PROOFS,
+        entities=ENTITY_LABELS, actions=ACTION_LABELS,
         audit_logs=list_audit_logs(drama_id=drama.id, per_page=20)["data"],
         next_shoot_day=next_day,
         today_str=date.today().isoformat(),
@@ -347,9 +366,9 @@ def revenues():
 @pages_bp.post("/revenues")
 @pages_bp.post("/dramas/<int:drama_id>/revenue-entries")
 def drama_add_revenue(drama_id=None):
-    target = drama_id or request.form.get("drama_id", type=int)
+    target = drama_id or _positive_int(request.form, "drama_id")
     try:
-        if not target or not 0 < target < 2**63:
+        if not target:
             raise ServiceValidationError("请选择回款所属剧目", "drama_id")
         entry = create_revenue_entry(target, request.form.to_dict())
         flash(f"已登记 {entry.settlement_month}「{entry.channel_type}」{entry.amount:.2f} 万元，"
@@ -363,13 +382,16 @@ def drama_add_revenue(drama_id=None):
 
 @pages_bp.post("/revenue-entries/<int:entry_id>/status")
 def revenue_change_status(entry_id: int):
+    return_id = _positive_int(request.form, "drama_id")
+    if "drama_id" in request.form and not return_id:
+        return _revenue_return()
     try:
         entry = update_revenue_status(entry_id, request.form.to_dict())
         flash(f"《{entry.drama.title}》{entry.amount:.2f} 万元回款已更新为「{entry.status}」", "success")
         return _revenue_return(entry.drama_id)
     except ServiceValidationError as err:
         flash(err.message, "error")
-        return _revenue_return(request.form.get("drama_id", type=int))
+        return _revenue_return(return_id)
 
 
 @pages_bp.post("/revenue-entries/<int:entry_id>/delete")
@@ -448,7 +470,7 @@ def schedules_board():
     """页面 7：全局片场通告日历与排期调度中心。"""
     filters = {k: request.args[k] for k in ("status", "drama_id") if request.args.get(k)}
     if request.method == "POST":
-        drama_id = request.form.get("drama_id", type=int)
+        drama_id = _positive_int(request.form, "drama_id")
         if not drama_id:
             flash("请选择通告所属短剧", "error")
         else:
@@ -460,7 +482,9 @@ def schedules_board():
                 flash(err.message, "error")
 
     status = request.args.get("status", "").strip()
-    drama_id = request.args.get("drama_id", type=int)
+    drama_id = _positive_int(request.args, "drama_id")
+    if not drama_id:
+        filters.pop("drama_id", None)
     schedules = list_schedules(status=status, drama_id=drama_id)
     all_dramas = Drama.query.order_by(Drama.drama_code.desc()).all()
 
@@ -490,6 +514,21 @@ def compliance():
     return render_template(
         "compliance.html", **result, active_nav="compliance",
         statuses=AUDIT_STATUSES, tiers=REGULATORY_TIERS, checks=AUDIT_CHECKS, proofs=AI_PROOFS,
+    )
+
+
+@pages_bp.get("/audit-logs")
+def audit_logs():
+    """页面 10：跨业务台账检索，保留已移除剧目的历史快照。"""
+    filters = audit_filters(request.args)
+    try:
+        result = list_audit_logs(**filters, page=_positive_int(request.args, "page", 1), per_page=20)
+    except ValueError as err:
+        flash(str(err), "error")
+        return redirect(url_for("pages.audit_logs"))
+    return render_template(
+        "audit_logs.html", result=result, filters=filters, summary=audit_summary(),
+        entities=ENTITY_LABELS, actions=ACTION_LABELS, active_nav="compliance",
     )
 
 

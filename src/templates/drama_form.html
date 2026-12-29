@@ -106,6 +106,7 @@
           <option value="0">一般题材 · 按投资额度分级</option>
           <option value="1" {% if form_data.get('is_special') in (true, '1') %}selected{% endif %}>特殊题材 · 一类重点提级</option>
         </select>
+        <small role="status" id="tierPreview" class="form-hint"></small>
       </div>
 
       <div class="form-field">

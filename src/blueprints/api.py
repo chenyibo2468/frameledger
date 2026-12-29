@@ -7,7 +7,7 @@ from werkzeug.exceptions import HTTPException
 
 from src.extensions import db
 
-from src.services.audit_service import list_audit_logs
+from src.services.audit_service import ACTION_LABELS, ENTITY_LABELS, audit_filters, list_audit_logs
 from src.services.analytics_service import get_dashboard_analytics, get_drama_cost_breakdown
 from src.services.compliance_service import export_compliance_csv, list_compliance, update_compliance
 from src.services.revenue_service import (
@@ -16,6 +16,7 @@ from src.services.revenue_service import (
 from src.services.drama_service import (
     ServiceValidationError,
     catalog_filters,
+    csv_text,
     _parse_int,
     create_budget_entry,
     create_drama,
@@ -38,11 +39,17 @@ from src.services.drama_service import (
 api_bp = Blueprint("api", __name__, url_prefix="/api")
 
 
-def _integer_arg(name, default=None):
+def _integer_arg(name, default=None, maximum=2**63 - 1):
     raw = request.args.get(name)
     if raw is None or raw == "":
         return default
-    return _parse_int(raw, "查询参数", 1, 2**63 - 1)
+    return _parse_int(raw, "查询参数", 1, maximum, field=name)
+
+
+def _page_size():
+    # 两个别名都校验，优先采用 per_page。
+    limit = _integer_arg("limit", 50, 200)
+    return _integer_arg("per_page", limit, 200)
 
 
 def _json_object() -> dict:
@@ -54,7 +61,7 @@ def _json_object() -> dict:
 
 @api_bp.before_request
 def _check_path_ids():
-    if any(isinstance(v, int) and v >= 2**63 for v in request.view_args.values()):
+    if any(isinstance(v, int) and not 0 < v < 2**63 for v in request.view_args.values()):
         raise ServiceValidationError("路径编号超出有效范围")
 
 
@@ -68,6 +75,7 @@ def api_error(err):
     code = err.code if isinstance(err, HTTPException) else 400
     message = {
         400: "请求参数或格式错误", 404: "接口或记录不存在", 405: "该接口不支持此请求方法",
+        413: "提交内容超出大小限制，请缩减至 2 MB 以内",
         500: "服务器处理请求时发生错误，请稍后重试",
     }.get(code, "请求无法处理")
     response = jsonify(ok=False, error=message)
@@ -92,21 +100,29 @@ def _handle_validation_error(err: ServiceValidationError):
 @api_bp.get("/audit-logs")
 def api_audit_logs():
     result = list_audit_logs(
-        drama_id=_integer_arg("drama_id"), entity_type=request.args.get("entity_type", ""),
-        action=request.args.get("action", ""), q=request.args.get("q", ""),
-        page=_integer_arg("page", 1), per_page=_integer_arg("per_page") or _integer_arg("limit", 50),
+        drama_id=_integer_arg("drama_id"), **audit_filters(request.args),
+        page=_integer_arg("page", 1), per_page=_page_size(),
     )
     return jsonify(ok=True, **result)
+
+
+@api_bp.get("/audit-logs/export.csv")
+def api_export_audit_logs_csv():
+    records = list_audit_logs(drama_id=_integer_arg("drama_id"), per_page=None, **audit_filters(request.args))
+    headers = ["事件编号", "变更时间（UTC）", "对象", "动作", "剧目编号", "剧名", "经办人", "变更摘要", "档案状态"]
+    rows = (
+        (r["id"], r["created_at"], ENTITY_LABELS[r["entity_type"]], ACTION_LABELS[r["action"]],
+         r["drama_code"], r["drama_title"], r["actor"], r["summary"],
+         "在库" if r["drama_id"] else "剧目已删 · 快照留存" if r["drama_code"] else "")
+        for r in records["data"]
+    )
+    return _csv_response(csv_text(headers, rows), "audit_logs")
 
 
 @api_bp.route("/health")
 def api_health():
     return jsonify({"ok": True, "service": "FrameLedger", "status": "running"})
 
-
-# ---------------------------------------------------------------------------
-# 1. 短剧 CRUD & CSV 导出 API
-# ---------------------------------------------------------------------------
 
 @api_bp.route("/dramas", methods=["GET"])
 def api_list_dramas():
@@ -119,7 +135,7 @@ def api_list_dramas():
         studio_id=_integer_arg("studio_id"),
         sort_by=request.args.get("sort", "heat_desc"),
         page=_integer_arg("page", 1),
-        per_page=_integer_arg("per_page", 50),
+        per_page=_page_size(),
     )
     return jsonify(
         {
@@ -188,10 +204,6 @@ def api_export_compliance_csv():
     return _csv_response(export_compliance_csv(list_compliance(request.args)["items"]), "compliance")
 
 
-# ---------------------------------------------------------------------------
-# 2. 承制厂牌 CRUD API
-# ---------------------------------------------------------------------------
-
 @api_bp.route("/studios", methods=["GET"])
 def api_list_studios():
     return jsonify({"ok": True, "data": [s.to_dict() for s in list_studios(with_metrics=True)]})
@@ -216,10 +228,6 @@ def api_delete_studio(studio_id: int):
     name = delete_studio(studio_id)
     return jsonify({"ok": True, "deleted_name": name})
 
-
-# ---------------------------------------------------------------------------
-# 3. 拍摄通告 & 成本流水 API
-# ---------------------------------------------------------------------------
 
 @api_bp.route("/schedules", methods=["GET"])
 def api_list_schedules():

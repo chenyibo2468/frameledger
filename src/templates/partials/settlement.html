@@ -37,6 +37,9 @@
     <tbody>{% for b in drama.budget_entries %}
     <tr><td>{{ b.spent_date }}</td><td>{{ b.category }}</td><td>{{ money(b.planned_amount) }}</td><td>{{ money(b.actual_amount) }}</td><td>{{ b.handler }}</td><td>{{ b.voucher_note }}</td></tr>
     {% else %}<tr><td colspan="6">尚无支出</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th colspan="2" scope="row">成本合计</th>
+      <td>{{ money(drama.budget_entries|sum(attribute='planned_amount')) }}</td>
+      <td>{{ money(drama.actual_cost) }}</td><td colspan="2"></td></tr></tfoot>
   </table>
   <h2>分账回款明细</h2>
   <table>
@@ -44,6 +47,8 @@
     <tbody>{% for r in drama.revenue_entries %}
     <tr><td>{{ r.settlement_month }}</td><td>{{ r.settled_date }}</td><td>{{ r.channel_type }}</td><td>{{ money(r.amount) }}</td><td>{{ r.status }}</td><td>{{ r.handler }}</td><td>{{ r.voucher_note }}</td></tr>
     {% else %}<tr><td colspan="7">尚无回款流水</td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th colspan="3" scope="row">回款流水合计</th>
+      <td>{{ money(drama.revenue_entries|sum(attribute='amount')) }}</td><td colspan="3"></td></tr></tfoot>
   </table>
   <footer>制片签字 __________________　　财务复核 __________________　　日期 ______________</footer>
 </article>

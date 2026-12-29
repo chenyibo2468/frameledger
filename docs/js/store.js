@@ -1,9 +1,9 @@
 /**
- * FrameLedger v2.0.0 浏览器端关系型数据引擎（与 Flask/SQLite 7 表 418 条口径 100% 同步）
- * 首次加载 data/seed.json，后续所有 CRUD、合规审核、分账回款与审计留痕均持久化至 localStorage。
+ * FrameLedger v3.0.0（Stage 4）浏览器端关系型数据引擎
+ * 与 Flask/SQLite 7 表 418 条、10 页、7 图及审计留痕快照口径 100% 同步。
  */
 (function () {
-  const STORAGE_KEY = "frameledger-oss-db-v2";
+  const STORAGE_KEY = "frameledger-oss-db-v3";
 
   const GENRES = ["甜宠", "都市逆袭", "古装权谋", "悬疑反转", "年代轻喜", "职场现实"];
   const CHANNELS = ["女频", "男频", "全龄"];
@@ -31,6 +31,21 @@
     ai_proof_assets: "资产列表与剧集列表",
     ai_proof_prompts: "分集与分镜提示词",
     ai_proof_clips: "少量分镜片段播放",
+  };
+  const ENTITY_LABELS = {
+    drama: "剧目",
+    studio: "厂牌",
+    schedule: "通告",
+    budget: "成本",
+    compliance: "合规",
+    revenue: "回款",
+  };
+  const ACTION_LABELS = {
+    create: "新增",
+    update: "更新",
+    delete: "移除",
+    status_change: "状态变更",
+    tier_escalated: "越线提级",
   };
   const REVENUE_CHANNELS = ["IAA广告分账", "保底买断", "阶梯激励", "版权二轮"];
   const REVENUE_STATUSES = ["已到账", "对账中"];
@@ -94,7 +109,7 @@
       drama_title: drama ? drama.title : "",
       entity_type,
       action,
-      actor: actor || "在线演示用户",
+      actor: actor || "制片组",
       summary,
       created_at: nowIso(),
     });
@@ -227,6 +242,7 @@
 
     const planned = round2(raw.budget_planned);
     const actual_cost = round2(budget_entries.reduce((acc, e) => acc + Number(e.actual_amount || 0), 0));
+    const budget_variance = round2(actual_cost - planned);
     const revenue = round2(raw.revenue_actual);
     const revenue_received = round2(revenue_entries.filter((e) => e.status === "已到账").reduce((a, e) => a + Number(e.amount || 0), 0));
     const revenue_reconciling = round2(revenue_entries.filter((e) => e.status === "对账中").reduce((a, e) => a + Number(e.amount || 0), 0));
@@ -252,6 +268,7 @@
       has_ai_content: toBool(raw.has_ai_content),
       min_episode_seconds: Number(raw.min_episode_seconds || 60),
       budget_planned: planned,
+      budget_variance,
       revenue_actual: revenue,
       revenue_received,
       revenue_reconciling,
@@ -369,7 +386,7 @@
     const record = { id: nextId(state.dramas), ...cleaned, created_at: nowIso(), updated_at: nowIso() };
     state.dramas.push(record);
     ensureComplianceRecord(record);
-    appendLog(record, "drama", "create", "在线制片人", `新建剧目立项，核定预算 ${record.budget_planned.toFixed(2)} 万元`);
+    appendLog(record, "drama", "create", "制片组", `新建剧目立项，核定预算 ${record.budget_planned.toFixed(2)} 万元`);
     saveState();
     return enrichDrama(record);
   }
@@ -385,7 +402,7 @@
     state.dramas[idx] = { ...state.dramas[idx], ...cleaned, updated_at: nowIso() };
     const audit = ensureComplianceRecord(state.dramas[idx]);
     audit.planned_tier = computeRegulatoryTier(cleaned.budget_planned, cleaned.is_special);
-    appendLog(state.dramas[idx], "drama", "update", "在线制片人", `更新档案，阶段 ${cleaned.stage}，预算 ${cleaned.budget_planned.toFixed(2)} 万元`);
+    appendLog(state.dramas[idx], "drama", "update", "制片组", `更新档案，阶段 ${cleaned.stage}，预算 ${cleaned.budget_planned.toFixed(2)} 万元`);
     saveState();
     return enrichDrama(state.dramas[idx]);
   }
@@ -394,12 +411,16 @@
     const numId = Number(id);
     const target = state.dramas.find((d) => d.id === numId);
     if (!target) throw new Error("未找到对应短剧档案");
+    // Stage 4：删剧后保留审计日志快照（将 drama_id 置空，保留原 drama_code / drama_title）
+    appendLog(target, "drama", "delete", "制片组", `移除短剧《${target.title}》及关联通告、成本、合规与回款明细`);
+    (state.audit_logs || []).forEach((l) => {
+      if (l.drama_id === numId) l.drama_id = null;
+    });
     state.dramas = state.dramas.filter((d) => d.id !== numId);
     state.shoot_schedules = state.shoot_schedules.filter((s) => s.drama_id !== numId);
     state.budget_entries = state.budget_entries.filter((b) => b.drama_id !== numId);
     state.compliance_audits = state.compliance_audits.filter((c) => c.drama_id !== numId);
     state.revenue_entries = state.revenue_entries.filter((r) => r.drama_id !== numId);
-    state.audit_logs = (state.audit_logs || []).filter((l) => l.drama_id !== numId);
     saveState();
     return target.title;
   }
@@ -437,6 +458,7 @@
       notes: (data.notes || "").trim(),
     };
     state.studios.push(rec);
+    appendLog(null, "studio", "create", rec.producer || "制片组", `登记承制厂牌「${rec.name}」（${rec.tier} 级）`);
     saveState();
     return rec;
   }
@@ -449,6 +471,7 @@
       throw new Error(`厂牌「${target.name}」名下仍有 ${linked} 部关联短剧，请先转移或删除相关剧目后再移除`);
     }
     state.studios = state.studios.filter((s) => s.id !== Number(id));
+    appendLog(null, "studio", "delete", "制片组", `移除承制厂牌「${target.name}」`);
     saveState();
     return target.name;
   }
@@ -478,6 +501,8 @@
       throw new Error("请完整填写日期、场次、取景地与统筹信息");
     }
     state.shoot_schedules.push(rec);
+    const drama = state.dramas.find((d) => d.id === Number(dramaId));
+    appendLog(drama, "schedule", "create", rec.lead_crew, `登记第 ${rec.shoot_day} 日通告 ${rec.scene_range}（${rec.location}）`);
     saveState();
     return rec;
   }
@@ -485,13 +510,21 @@
   function updateScheduleStatus(id, status) {
     const s = state.shoot_schedules.find((x) => x.id === Number(id));
     if (!s) throw new Error("未找到通告");
+    const prev = s.status;
     s.status = SCHEDULE_STATUSES.includes(status) ? status : s.status;
+    const drama = state.dramas.find((d) => d.id === s.drama_id);
+    appendLog(drama, "schedule", "status_change", s.lead_crew, `第 ${s.shoot_day} 日通告 ${s.scene_range}，${prev} → ${s.status}`);
     saveState();
     return s;
   }
 
   function deleteSchedule(id) {
+    const s = state.shoot_schedules.find((x) => x.id === Number(id));
     state.shoot_schedules = state.shoot_schedules.filter((x) => x.id !== Number(id));
+    if (s) {
+      const drama = state.dramas.find((d) => d.id === s.drama_id);
+      appendLog(drama, "schedule", "delete", s.lead_crew, `删除第 ${s.shoot_day} 日通告 ${s.scene_range}`);
+    }
     saveState();
   }
 
@@ -506,12 +539,19 @@
       actual_amount: actual,
       spent_date: (data.spent_date || "").trim(),
       handler: (data.handler || "").trim(),
-      voucher_note: (data.voucher_note || "").trim() || "在线成本核算单",
+      voucher_note: (data.voucher_note || "").trim() || "常规制作核算单",
     };
     if (!rec.spent_date || !rec.handler) throw new Error("请填写日期与经办人");
-    state.budget_entries.push(rec);
     const drama = state.dramas.find((d) => d.id === Number(dramaId));
-    appendLog(drama, "budget", "create", rec.handler, `入账「${rec.category}」实支 ${rec.actual_amount.toFixed(2)} 万元`);
+    const beforeCost = round2(state.budget_entries.filter((b) => b.drama_id === Number(dramaId)).reduce((a, x) => a + Number(x.actual_amount || 0), 0));
+    const oldTier = drama ? computeRegulatoryTier(Math.max(drama.budget_planned, beforeCost), drama.is_special) : "";
+    state.budget_entries.push(rec);
+    const afterCost = round2(beforeCost + actual);
+    const newTier = drama ? computeRegulatoryTier(Math.max(drama.budget_planned, afterCost), drama.is_special) : "";
+    appendLog(drama, "budget", "create", rec.handler, `入账${rec.category} ${actual.toFixed(2)} 万元，累计实支 ${beforeCost.toFixed(2)} → ${afterCost.toFixed(2)} 万元`);
+    if (drama && oldTier !== newTier) {
+      appendLog(drama, "compliance", "tier_escalated", rec.handler, `【高优先级】实支 ${afterCost.toFixed(2)} 万元，越线提级，${oldTier} → ${newTier}，请安排复审`);
+    }
     saveState();
     return rec;
   }
@@ -521,9 +561,44 @@
     state.budget_entries = state.budget_entries.filter((x) => x.id !== Number(id));
     if (target) {
       const drama = state.dramas.find((d) => d.id === target.drama_id);
-      appendLog(drama, "budget", "delete", target.handler, `撤销「${target.category}」实支 ${Number(target.actual_amount).toFixed(2)} 万元`);
+      appendLog(drama, "budget", "delete", target.handler, `撤销${target.category} ${Number(target.actual_amount).toFixed(2)} 万元`);
     }
     saveState();
+  }
+
+  /* ---------------- 变更审计中心（Stage 4） ---------------- */
+
+  function getAuditSummary() {
+    const logs = state.audit_logs || [];
+    return {
+      total: logs.length,
+      priority: logs.filter((l) => l.action === "tier_escalated").length,
+      deleted: logs.filter((l) => !l.drama_id && l.drama_code).length,
+      entities: new Set(logs.map((l) => l.entity_type)).size,
+    };
+  }
+
+  function listAuditLogs({ entity_type = "", action = "", q = "", page = 1, per_page = 20 } = {}) {
+    const kw = q.trim().toLowerCase();
+    let items = [...(state.audit_logs || [])].sort(
+      (a, b) => String(b.created_at).localeCompare(String(a.created_at)) || b.id - a.id
+    );
+    if (entity_type) items = items.filter((l) => l.entity_type === entity_type);
+    if (action) items = items.filter((l) => l.action === action);
+    if (kw) {
+      items = items.filter(
+        (l) =>
+          (l.drama_code || "").toLowerCase().includes(kw) ||
+          (l.drama_title || "").toLowerCase().includes(kw) ||
+          (l.actor || "").toLowerCase().includes(kw) ||
+          (l.summary || "").toLowerCase().includes(kw)
+      );
+    }
+    const total = items.length;
+    if (!per_page) return { total, page: 1, pages: 1, data: items };
+    const pages = Math.max(1, Math.ceil(total / per_page));
+    const safePage = Math.max(1, Math.min(page, pages));
+    return { total, page: safePage, pages, data: items.slice((safePage - 1) * per_page, safePage * per_page) };
   }
 
   /* ---------------- 合规审核 ---------------- */
@@ -705,9 +780,10 @@
   function toggleRevenueStatus(entryId) {
     const rec = state.revenue_entries.find((e) => e.id === Number(entryId));
     if (!rec) throw new Error("未找到回款记录");
+    const prev = rec.status;
     rec.status = rec.status === "已到账" ? "对账中" : "已到账";
     const drama = state.dramas.find((d) => d.id === rec.drama_id);
-    appendLog(drama, "revenue", "status", rec.handler, `回款 ${rec.settlement_month} 状态切换为「${rec.status}」`);
+    appendLog(drama, "revenue", "status_change", rec.handler, `回款 ${rec.settlement_month} ${Number(rec.amount).toFixed(2)} 万，${prev} → ${rec.status}`);
     saveState();
     return rec;
   }
@@ -733,6 +809,8 @@
     const over_budget_count = all.filter((d) => d.is_over_budget).length;
     const released = all.filter((d) => d.hongguo_heat > 0);
     const monetized = all.filter((d) => d.revenue_actual > 0);
+    const reconciling_amount = round2(state.revenue_entries.filter((e) => e.status === "对账中").reduce((a, e) => a + Number(e.amount || 0), 0));
+    const delayed_schedule_count = state.shoot_schedules.filter((s) => s.status === "延期").length;
 
     const featuredCandidates = all.filter((d) => d.stage === "红果热播" || d.stage === "已收官");
     const pool = featuredCandidates.length ? featuredCandidates : all;
@@ -748,6 +826,10 @@
     return {
       kpis: {
         total_dramas: all.length,
+        blocked_count: all.filter((d) => d.compliance.is_submission_blocked).length,
+        escalated_count: all.filter((d) => d.tier_escalation_warning).length,
+        reconciling_amount,
+        delayed_schedule_count,
         active_count: all.filter((d) => activeSet.has(d.stage)).length,
         shooting_count: all.filter((d) => d.stage === "开机拍摄").length,
         total_planned,
@@ -794,6 +876,7 @@
     const months = Object.keys(mMap).sort();
     const monthly_trend = {
       months,
+      release_count: months.map((m) => mMap[m].length),
       avg_heat: months.map((m) => Math.round(mMap[m].reduce((a, x) => a + x.hongguo_heat, 0) / mMap[m].length)),
       total_revenue: months.map((m) => round2(mMap[m].reduce((a, x) => a + x.revenue_actual, 0))),
     };
@@ -834,10 +917,20 @@
         items.reduce((a, x) => a + Math.max(35, Math.min(100, 100 - Math.max(0, x.overrun_rate) * 2.4)), 0) / items.length;
       const totSch = items.reduce((a, x) => a + x.schedule_total, 0);
       const delSch = items.reduce((a, x) => a + x.schedule_delayed, 0);
-      const ontime = totSch > 0 ? round1(((totSch - delSch) / totSch) * 100) : 85;
+      const ontime = totSch > 0 ? round1(((totSch - delSch) / totSch) * 100) : 0.0;
       radar_series.push({
         name: g,
         count: items.length,
+        raw_metrics: {
+          avg_heat: round2(avgH),
+          avg_roi: round2(avgR),
+          avg_ctrl: round2(avgCtrl),
+          ontime_rate: ontime,
+          schedule_total: totSch,
+          avg_fav: round2(avgF),
+          heated_count: gh.length,
+          monetized_count: gm.length,
+        },
         value: [
           round1(Math.min(100, (avgH / 8000) * 100)),
           round1(Math.min(100, (avgR / 5) * 100)),
@@ -848,7 +941,6 @@
       });
     });
 
-    // 第 6 图：承制厂牌平均净 ROI 与合规分级堆叠分布
     const status_counts = Object.fromEntries(AUDIT_STATUSES.map((s) => [s, 0]));
     const tierMap = { "三类-平台自审": "三类自审", "二类-省局审核": "二类省局", "一类-重点提级": "一类重点" };
     const distribution = { 三类自审: 0, 二类省局: 0, 一类重点: 0, 越线提级: 0 };
@@ -878,7 +970,6 @@
     });
     studios.sort((a, b) => b.avg_roi - a.avg_roi || b.count - a.count || a.name.localeCompare(b.name));
 
-    // 第 7 图：月度结算账期现金流与四渠道分账结构
     const cfMap = {};
     dramas.forEach((d) => {
       d.revenue_entries.forEach((e) => {
@@ -969,8 +1060,15 @@
     };
   }
 
+  function csvSafeCell(v) {
+    if (typeof v === "string" && /^[=+\-@\t\r\n]/.test(v.replace(/^ +/, ""))) {
+      return "'" + v;
+    }
+    return v;
+  }
+
   function downloadCsv(filename, header, rows) {
-    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const esc = (v) => `"${String(csvSafeCell(v) ?? "").replace(/"/g, '""')}"`;
     const body = [header.join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
     const blob = new Blob(["\ufeff" + body], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -1005,6 +1103,14 @@
     );
   }
 
+  function exportAuditLogsCsv(rows) {
+    downloadCsv(
+      "frameledger_audit_logs.csv",
+      ["事件编号", "变更时间（UTC）", "对象", "动作", "剧目编号", "剧名", "经办人", "变更摘要", "档案状态"],
+      rows.map((r) => [r.id, r.created_at, ENTITY_LABELS[r.entity_type] || r.entity_type, ACTION_LABELS[r.action] || r.action, r.drama_code, r.drama_title, r.actor, r.summary, r.drama_id ? "在库" : r.drama_code ? "剧目已删 · 快照留存" : ""])
+    );
+  }
+
   window.FLStore = {
     GENRES,
     CHANNELS,
@@ -1016,9 +1122,12 @@
     AUDIT_STATUSES,
     AUDIT_CHECKS,
     AI_PROOFS,
+    ENTITY_LABELS,
+    ACTION_LABELS,
     REVENUE_CHANNELS,
     REVENUE_STATUSES,
     COVER_PALETTES,
+    computeRegulatoryTier,
     init,
     resetDemo,
     getAllDramas,
@@ -1036,6 +1145,8 @@
     deleteSchedule,
     createBudgetEntry,
     deleteBudgetEntry,
+    getAuditSummary,
+    listAuditLogs,
     listCompliance,
     updateCompliance,
     listRevenues,
@@ -1048,5 +1159,6 @@
     exportCsv,
     exportComplianceCsv,
     exportRevenuesCsv,
+    exportAuditLogsCsv,
   };
 })();

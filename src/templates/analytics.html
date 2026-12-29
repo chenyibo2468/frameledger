@@ -86,7 +86,9 @@
       <div class="panel-header">
         <h2 class="panel-title">剧目预算与实支</h2>
         <span class="panel-meta">实支前十，点击柱体查看档案</span>
+        <button class="chart-export" type="button" data-export-chart="chartBudgetCompare" aria-label="导出剧目预算与实支 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
+      <p class="panel-meta budget-key">实际支出：<span class="text-accent">朱砂赤＝超支</span> · <span class="text-positive">青瓷绿＝控费达标</span></p>
       <div id="chartBudgetCompare" class="chart-box"></div>
     </article>
 
@@ -94,6 +96,7 @@
       <div class="panel-header">
         <h2 class="panel-title">六大制作费用科目构成</h2>
         <span class="panel-meta">按实支计算</span>
+        <button class="chart-export" type="button" data-export-chart="chartCostDonut" aria-label="导出六大制作费用科目构成 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartCostDonut" class="chart-box"></div>
     </article>
@@ -102,6 +105,7 @@
       <div class="panel-header">
         <h2 class="panel-title">上线月分账收入与平均峰值热度</h2>
         <span class="panel-meta">按上线月份汇总</span>
+        <button class="chart-export" type="button" data-export-chart="chartMonthlyTrend" aria-label="导出上线月分账收入与平均峰值热度 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartMonthlyTrend" class="chart-box"></div>
     </article>
@@ -109,7 +113,8 @@
     <article class="chart-card span-7">
       <div class="panel-header">
         <h2 class="panel-title">制作投入 × 红果热度 × 净 ROI 气泡矩阵</h2>
-        <span class="panel-meta">气泡越大，回报倍数越高</span>
+        <span class="panel-meta">虚线为样本均值四象限参考线，气泡大小表示回报倍数</span>
+        <button class="chart-export" type="button" data-export-chart="chartRoiScatter" aria-label="导出制作投入 × 红果热度 × 净 ROI 气泡矩阵 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartRoiScatter" class="chart-box-tall"></div>
     </article>
@@ -117,7 +122,8 @@
     <article class="chart-card span-5">
       <div class="panel-header">
         <h2 class="panel-title">六大题材赛道五维能力画像</h2>
-        <span class="panel-meta">五项指标按百分制展示</span>
+        <span class="panel-meta">五项指标按百分制展示，悬停可聚焦单题材</span>
+        <button class="chart-export" type="button" data-export-chart="chartGenreRadar" aria-label="导出六大题材赛道五维能力画像 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartGenreRadar" class="chart-box-tall"></div>
     </article>
@@ -126,6 +132,7 @@
       <div class="panel-header">
         <h2 class="panel-title">承制厂牌平均净 ROI 与合规分级</h2>
         <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compliance') }}">合规审核 →</a>
+        <button class="chart-export" type="button" data-export-chart="chartCompliance" aria-label="导出承制厂牌平均净 ROI 与合规分级 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div class="audit-meta" id="auditCounts"></div>
       <p class="panel-meta">按有分账剧目的平均净 ROI 降序排列。条长表示剧数，越线剧单列，不重复计入其他分级。</p>
@@ -135,6 +142,7 @@
       <div class="panel-header">
         <h2 class="panel-title">月度结算账期现金流与四渠道分账结构</h2>
         <span class="panel-meta">柱形为当月分账，折线为截至当月的累计回款率</span>
+        <button class="chart-export" type="button" data-export-chart="chartRevenueCashflow" aria-label="导出月度结算账期现金流与四渠道分账结构 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartRevenueCashflow" class="chart-box" role="img" aria-label="四渠道月度分账与累计回款率"></div>
       <div id="cashflowEmpty" class="chart-empty" hidden>

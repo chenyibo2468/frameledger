@@ -15,19 +15,13 @@ from src.models import (
     STAGE_CHOICES,
     Drama,
     RevenueEntry,
+    ShootSchedule,
     REVENUE_CHANNELS,
 )
 
 
-def _filter_dramas(genre: str = "", channel: str = "", stage: str = ""):
-    query = Drama.query
-    if genre and genre in GENRE_CHOICES:
-        query = query.filter(Drama.genre == genre)
-    if channel and channel in CHANNEL_CHOICES:
-        query = query.filter(Drama.channel == channel)
-    if stage and stage in STAGE_CHOICES:
-        query = query.filter(Drama.stage == stage)
-    return query
+def _filter_dramas(filters):
+    return Drama.query.filter_by(**{key: value for key, value in filters.items() if value})
 
 
 def _revenue_cashflow(projects) -> dict:
@@ -78,7 +72,10 @@ def _readiness_summary(dramas) -> dict:
 
 def get_home_summary() -> dict:
     """首页策展总览所需的核心实时指标、头牌热剧、跟手 ROI 柱条与精选片单。"""
-    all_dramas = Drama.query.options(joinedload(Drama.studio), selectinload(Drama.budget_entries)).all()
+    all_dramas = Drama.query.options(
+        joinedload(Drama.studio), joinedload(Drama.compliance), selectinload(Drama.budget_entries),
+    ).all()
+    pending = db.session.query(func.sum(RevenueEntry.amount)).filter_by(status="对账中").scalar()
     total_dramas = len(all_dramas)
     active_stages = {"筹备立项", "开机拍摄", "后期剪辑", "投流测试", "红果热播"}
     active_count = sum(1 for d in all_dramas if d.stage in active_stages)
@@ -97,7 +94,6 @@ def get_home_summary() -> dict:
     total_revenue = round(sum(d.revenue_actual for d in monetized), 2)
     avg_roi = round(sum(d.net_roi for d in monetized) / len(monetized), 2) if monetized else 0.0
 
-    # 头牌热剧：按热播/收官中热度与 ROI 综合最高精选
     featured_candidates = [d for d in all_dramas if d.stage in ("红果热播", "已收官")] or all_dramas
     featured_drama = max(
         featured_candidates,
@@ -105,7 +101,6 @@ def get_home_summary() -> dict:
         default=None,
     )
 
-    # 跟手读数微条阵列：精选已上线 14 部按分账收入/ROI 排序展示
     scrub_dramas = sorted(monetized, key=lambda d: d.hongguo_heat, reverse=True)[:14]
     scrub_series = [
         {
@@ -123,7 +118,6 @@ def get_home_summary() -> dict:
         for d in scrub_dramas
     ]
 
-    # 精选展示 6 部剧目（覆盖热播、开机、投流、收官，展示全周期状态）
     spotlight_order = {"开机拍摄": 1, "红果热播": 2, "投流测试": 3, "后期剪辑": 4, "已收官": 5, "筹备立项": 6}
     spotlight = sorted(
         all_dramas,
@@ -133,6 +127,10 @@ def get_home_summary() -> dict:
     return {
         "kpis": {
             "total_dramas": total_dramas,
+            "blocked_count": _readiness_summary(all_dramas)["blocked_count"],
+            "escalated_count": sum(d.is_tier_escalated for d in all_dramas),
+            "reconciling_amount": round(pending or 0.0, 2),
+            "delayed_schedule_count": ShootSchedule.query.filter_by(status="延期").count(),
             "active_count": active_count,
             "shooting_count": shooting_count,
             "total_planned": total_planned,
@@ -152,7 +150,12 @@ def get_home_summary() -> dict:
 
 def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "") -> dict:
     """为 /analytics 看板 7 种 ECharts 图表实时聚合 SQLite 数据库数据。"""
-    projects = _filter_dramas(genre=genre, channel=channel, stage=stage)
+    filters = {
+        "genre": genre if genre in GENRE_CHOICES else "",
+        "channel": channel if channel in CHANNEL_CHOICES else "",
+        "stage": stage if stage in STAGE_CHOICES else "",
+    }
+    projects = _filter_dramas(filters)
     dramas = projects.options(
         joinedload(Drama.studio), joinedload(Drama.compliance),
         selectinload(Drama.budget_entries), selectinload(Drama.schedules),
@@ -167,7 +170,6 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
     avg_heat = round(sum(d.hongguo_heat for d in heated) / len(heated)) if heated else 0
     avg_roi = round(sum(d.net_roi for d in monetized) / len(monetized), 2) if monetized else 0.0
 
-    # 1. 分组对比柱状图：按实支最高取前 10 部剧（核定预算 vs 实际支出）
     top_cost_dramas = sorted(dramas, key=lambda d: (d.actual_cost, d.budget_planned), reverse=True)[:10]
     budget_vs_actual = {
         "titles": [d.title if len(d.title) <= 8 else d.title[:8] + "…" for d in top_cost_dramas],
@@ -179,7 +181,6 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         "is_over": [d.is_over_budget for d in top_cost_dramas],
     }
 
-    # 2. 双轴面积折线图：按上线月份汇总红果平均热度与累计分账收入
     month_bucket: dict[str, list[Drama]] = defaultdict(list)
     for d in dramas:
         if d.release_date:
@@ -199,7 +200,6 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         "release_count": [len(month_bucket[m]) for m in sorted_months],
     }
 
-    # 3. 环形构成图：六大制作费用科目实支汇总
     cat_totals = {cat: 0.0 for cat in BUDGET_CATEGORY_CHOICES}
     for d in dramas:
         for entry in d.budget_entries:
@@ -211,7 +211,6 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         if cat_totals[cat] > 0
     ]
 
-    # 4. 多维散点气泡图：实际投入(万) × 红果热度(万) × 净ROI(倍)
     roi_scatter = []
     for d in dramas:
         if d.hongguo_heat > 0:
@@ -229,7 +228,6 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
                 }
             )
 
-    # 5. 多维雷达图：按题材对比 5 维标准化得分（0~100）
     genre_groups: dict[str, list[Drama]] = defaultdict(list)
     for d in dramas:
         genre_groups[d.genre].append(d)
@@ -245,19 +243,23 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         avg_g_roi = sum(x.net_roi for x in g_monetized) / len(g_monetized) if g_monetized else 0.0
         avg_g_fav = sum(x.favorites_count for x in g_heated) / len(g_heated) if g_heated else 0.0
 
-        # 成本控管分：未超支记满分，超支越多扣分越多
         ctrl_scores = [max(35.0, min(100.0, 100.0 - max(0.0, x.overrun_rate) * 2.4)) for x in items]
         avg_ctrl = sum(ctrl_scores) / len(ctrl_scores)
 
-        # 通告准点率分
         total_sch = sum(x.schedule_total for x in items)
         delayed_sch = sum(x.schedule_delayed for x in items)
-        ontime_score = round(((total_sch - delayed_sch) / total_sch) * 100, 1) if total_sch > 0 else 85.0
+        ontime_score = round(((total_sch - delayed_sch) / total_sch) * 100, 1) if total_sch > 0 else 0.0
 
         radar_series.append(
             {
                 "name": g,
                 "count": len(items),
+                "raw_metrics": {
+                    "avg_heat": round(avg_g_heat, 2), "avg_roi": round(avg_g_roi, 2),
+                    "avg_ctrl": round(avg_ctrl, 2), "ontime_rate": ontime_score,
+                    "schedule_total": total_sch, "avg_fav": round(avg_g_fav, 2),
+                    "heated_count": len(g_heated), "monetized_count": len(g_monetized),
+                },
                 "value": [
                     round(min(100.0, (avg_g_heat / 8000.0) * 100.0), 1),
                     round(min(100.0, (avg_g_roi / 5.0) * 100.0), 1),
@@ -269,7 +271,7 @@ def get_dashboard_analytics(genre: str = "", channel: str = "", stage: str = "")
         )
 
     return {
-        "filters": {"genre": genre, "channel": channel, "stage": stage},
+        "filters": filters,
         "summary": {
             "matched_count": len(dramas),
             "total_planned": total_planned,

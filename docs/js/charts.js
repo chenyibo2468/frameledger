@@ -1,6 +1,6 @@
 /**
- * FrameLedger v2.0.0 ECharts 5 动态可视化渲染器（7 大看板图 + 单剧迷你成本图）
- * 严格遵循 85/10/5 双主题配色，支持点击下钻与主题切换即时重绘。
+ * FrameLedger v3.0.0（Stage 4）ECharts 5 动态可视化渲染器
+ * 7 大看板图 + 2× 高清 PNG 导出 + 气泡四象限参考线 + 雷达聚焦 + 单剧迷你成本图。
  */
 (function () {
   let instances = [];
@@ -18,6 +18,7 @@
     const isDark = (document.documentElement.getAttribute("data-theme") || "light") === "dark";
     if (isDark) {
       return {
+        bgSurface: "#15171A",
         textPrimary: "#EEECE6",
         textSecondary: "#A59F95",
         splitLine: "rgba(244, 241, 234, 0.10)",
@@ -30,6 +31,7 @@
       };
     }
     return {
+      bgSurface: "#FBF9F5",
       textPrimary: "#1B1917",
       textSecondary: "#5C574F",
       splitLine: "#E2DCD1",
@@ -50,10 +52,24 @@
     return inst;
   }
 
+  function exportChartPng(elId, title) {
+    const dom = document.getElementById(elId);
+    if (!dom || typeof echarts === "undefined") return;
+    const inst = echarts.getInstanceByDom(dom);
+    if (!inst) return;
+    const p = getPalette();
+    const date = new Date().toLocaleDateString("sv-SE");
+    const link = document.createElement("a");
+    link.download = `${title || elId}-${date}.png`;
+    link.href = inst.getDataURL({ type: "png", pixelRatio: 2, backgroundColor: p.bgSurface });
+    link.click();
+  }
+
   function renderDashboard(data, onStudioClick) {
     disposeAll();
     const p = getPalette();
     const tip = {
+      confine: true,
       backgroundColor: p.tooltipBg,
       borderColor: p.tooltipBorder,
       borderWidth: 1,
@@ -75,18 +91,18 @@
             return (
               `<div style="font-weight:600;margin-bottom:4px;">${b.full_titles[i]}</div>` +
               `核定预算：<b>${b.planned[i]} 万</b><br/>实际支出：<b>${b.actual[i]} 万</b><br/>` +
-              `控管：<span style="color:${rate > 0 ? p.accent : p.positive};font-weight:600;">${rate > 0 ? "超支 +" + rate + "%" : "结余 " + rate + "%"}</span><br/>` +
+              `控管：<span style="color:${rate > 0 ? p.accent : p.positive};font-weight:600;">${rate > 0 ? "超支 +" + rate + "%" : "结余 " + Math.abs(rate) + "%"}</span><br/>` +
               `<span style="font-size:11px;opacity:.7;">点击柱体直达剧目档案</span>`
             );
           },
         },
         legend: { top: 0, right: 8, textStyle: { color: p.textSecondary, fontSize: 12 } },
-        grid: { left: 68, right: 18, top: 40, bottom: 60 },
+        grid: { left: 60, right: 18, top: 44, bottom: 64 },
         xAxis: {
           type: "category",
           data: b.full_titles.map((t) => (t.length <= 6 ? t : t.slice(0, 6) + "…")),
           axisLine: { lineStyle: { color: p.splitLine } },
-          axisLabel: { color: p.textSecondary, fontSize: 11.5, rotate: 24, interval: 0 },
+          axisLabel: { color: p.textSecondary, fontSize: 11.5, rotate: 28, interval: 0 },
         },
         yAxis: {
           type: "value",
@@ -98,10 +114,15 @@
         series: [
           { name: "核定预算", type: "bar", barMaxWidth: 18, itemStyle: { color: p.neutralBar, borderRadius: [4, 4, 0, 0] }, data: b.planned },
           {
-            name: "实际支出（红超支/青可控）",
+            name: "实际支出",
             type: "bar",
             barMaxWidth: 18,
-            itemStyle: { color: p.accent, borderRadius: [4, 4, 0, 0] },
+            itemStyle: {
+              color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+                { offset: 0, color: p.accent }, { offset: 0.5, color: p.accent },
+                { offset: 0.5, color: p.positive }, { offset: 1, color: p.positive },
+              ]),
+            },
             data: b.actual.map((val, idx) => ({
               value: val,
               itemStyle: { color: b.is_over[idx] ? p.accent : p.positive, borderRadius: [4, 4, 0, 0] },
@@ -150,7 +171,20 @@
     if (cTrend) {
       const m = data.monthly_trend;
       cTrend.setOption({
-        tooltip: { ...tip, trigger: "axis" },
+        tooltip: {
+          ...tip,
+          trigger: "axis",
+          formatter(items) {
+            if (!items || !items.length) return "";
+            const i = items[0].dataIndex;
+            return [
+              `<b>${m.months[i]} 上线</b>`,
+              `上线剧数：${m.release_count[i]} 部`,
+              `当月上线剧累计分账：${m.total_revenue[i].toFixed(2)} 万元`,
+              `平均红果峰值热度：${m.avg_heat[i].toLocaleString()} 万`,
+            ].join("<br/>");
+          },
+        },
         legend: { top: 2, left: "center", itemGap: 24, textStyle: { color: p.textSecondary, fontSize: 12 } },
         grid: { left: 56, right: 62, top: 52, bottom: 32 },
         xAxis: { type: "category", data: m.months, boundaryGap: false, axisLine: { lineStyle: { color: p.splitLine } }, axisLabel: { color: p.textSecondary, fontSize: 11.5 } },
@@ -160,7 +194,7 @@
         ],
         series: [
           {
-            name: "月度分账收入(万)",
+            name: "月度分账",
             type: "line",
             smooth: true,
             symbolSize: 7,
@@ -169,39 +203,65 @@
             areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: p.accent + "38" }, { offset: 1, color: p.accent + "03" }]) },
             data: m.total_revenue,
           },
-          { name: "平均峰值热度(万)", type: "line", yAxisIndex: 1, smooth: true, symbolSize: 7, lineStyle: { width: 2.2, type: "dashed", color: p.positive }, itemStyle: { color: p.positive }, data: m.avg_heat },
+          { name: "平均热度", type: "line", yAxisIndex: 1, smooth: true, symbolSize: 7, lineStyle: { width: 2.2, type: "dashed", color: p.positive }, itemStyle: { color: p.positive }, data: m.avg_heat },
         ],
       });
     }
 
     const cScatter = mount("chartRoiScatter");
     if (cScatter) {
+      const sample = data.roi_scatter;
       const byG = {};
-      data.roi_scatter.forEach((item) => {
+      sample.forEach((item) => {
         if (!byG[item.genre]) byG[item.genre] = [];
         byG[item.genre].push({ value: [item.actual_cost, item.heat, item.roi], meta: item });
       });
+      const avgCost = sample.length ? sample.reduce((s, d) => s + d.actual_cost, 0) / sample.length : 0;
+      const avgHeat = sample.length ? sample.reduce((s, d) => s + d.heat, 0) / sample.length : 0;
+      const reference = {
+        type: "scatter",
+        silent: true,
+        data: [],
+        tooltip: { show: false },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          precision: 2,
+          animation: false,
+          lineStyle: { type: "dashed", width: 1, color: p.textSecondary, opacity: 0.72 },
+          label: { color: p.textSecondary, fontSize: 10, formatter: "{b}", backgroundColor: p.tooltipBg, padding: 3 },
+          data: sample.length
+            ? [
+                { name: "平均投入 " + avgCost.toFixed(2), xAxis: avgCost, label: { position: "insideEndTop" } },
+                { name: "平均热度 " + Math.round(avgHeat), yAxis: avgHeat, label: { position: "insideEndTop" } },
+              ]
+            : [],
+        },
+      };
       cScatter.setOption({
         color: p.series,
         tooltip: {
           ...tip,
           trigger: "item",
           formatter(params) {
+            if (!params.data || !params.data.meta) return "";
             const m = params.data.meta;
             return `<div style="font-weight:600;margin-bottom:4px;">${m.title}（${m.code}）</div>实际投入：<b>${m.actual_cost} 万</b><br/>红果热度：<b>${m.heat} 万</b><br/>净 ROI：<b style="color:${p.accent};">${m.roi}x</b><br/><span style="font-size:11px;opacity:.7;">点击气泡进入档案</span>`;
           },
         },
         legend: { top: 0, right: 8, textStyle: { color: p.textSecondary, fontSize: 11.5 } },
-        grid: { left: 54, right: 24, top: 42, bottom: 42 },
+        grid: { left: 54, right: 24, top: 68, bottom: 42 },
         xAxis: { type: "value", name: "实际投入(万)", nameLocation: "middle", nameGap: 26, nameTextStyle: { color: p.textSecondary, fontSize: 12 }, splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } }, axisLabel: { color: p.textSecondary, fontSize: 11.5 } },
         yAxis: { type: "value", name: "红果热度(万)", nameTextStyle: { color: p.textSecondary, fontSize: 12 }, splitLine: { lineStyle: { color: p.splitLine, type: "dashed" } }, axisLabel: { color: p.textSecondary, fontSize: 11.5 } },
-        series: Object.keys(byG).map((g) => ({
-          name: g,
-          type: "scatter",
-          data: byG[g],
-          symbolSize: (val) => Math.max(14, Math.min(46, 10 + (val[2] || 0) * 7.5)),
-          itemStyle: { opacity: 0.84, borderWidth: 1.5, borderColor: p.tooltipBg },
-        })),
+        series: Object.keys(byG)
+          .map((g) => ({
+            name: g,
+            type: "scatter",
+            data: byG[g],
+            symbolSize: (val) => Math.max(14, Math.min(46, 10 + (val[2] || 0) * 7.5)),
+            itemStyle: { opacity: 0.84, borderWidth: 1.5, borderColor: p.tooltipBg },
+          }))
+          .concat(reference),
       });
       cScatter.on("click", (params) => {
         const id = params.data && params.data.meta && params.data.meta.id;
@@ -214,22 +274,51 @@
       const r = data.genre_radar;
       cRadar.setOption({
         color: p.series,
-        tooltip: { ...tip, trigger: "item" },
+        tooltip: {
+          ...tip,
+          trigger: "item",
+          formatter({ data: s }) {
+            const m = s.raw_metrics;
+            const raw = [
+              m.heated_count ? m.avg_heat + " 万" : "暂无热度样本",
+              m.monetized_count ? m.avg_roi.toFixed(2) + " 倍" : "暂无分账样本",
+              "平均控费分 " + m.avg_ctrl.toFixed(2),
+              m.schedule_total ? m.ontime_rate + "% / " + m.schedule_total + " 条" : "暂无通告样本",
+              m.heated_count ? m.avg_fav + " 万收藏" : "暂无热度样本",
+            ];
+            return [
+              `<b>${s.name}</b>　得分 / 业务均值`,
+              ...r.indicators.map((axis, i) => `${axis.name}　${s.value[i].toFixed(1)} 分 / ${raw[i]}`),
+              `有热度 ${m.heated_count} 部 · 有分账 ${m.monetized_count} 部`,
+            ].join("<br/>");
+          },
+        },
         legend: { bottom: 0, textStyle: { color: p.textSecondary, fontSize: 11.5 } },
         radar: {
-          center: ["50%", "44%"],
-          radius: "60%",
+          center: ["50%", "42%"],
+          radius: "56%",
           indicator: r.indicators,
           axisName: { color: p.textSecondary, fontSize: 12 },
           splitLine: { lineStyle: { color: p.splitLine } },
           splitArea: { areaStyle: { color: ["transparent", p.splitLine + "26"] } },
           axisLine: { lineStyle: { color: p.splitLine } },
         },
-        series: [{ type: "radar", symbolSize: 5, lineStyle: { width: 2 }, areaStyle: { opacity: 0.1 }, data: r.series.map((s) => ({ name: `${s.name}(${s.count}部)`, value: s.value })) }],
+        series: r.series.map((s) => {
+          const name = `${s.name}(${s.count}部)`;
+          return {
+            name,
+            type: "radar",
+            symbolSize: 5,
+            lineStyle: { width: 2 },
+            areaStyle: { opacity: 0.08 },
+            emphasis: { focus: "series", lineStyle: { width: 3.2 }, areaStyle: { opacity: 0.24 } },
+            blur: { lineStyle: { opacity: 0.14 }, areaStyle: { opacity: 0.02 } },
+            data: [{ ...s, name }],
+          };
+        }),
       });
     }
 
-    // 第 6 图：承制厂牌平均净 ROI 与合规分级堆叠条形图
     const cComp = mount("chartCompliance");
     if (cComp && data.compliance_distribution) {
       const { studios, distribution } = data.compliance_distribution;
@@ -250,7 +339,6 @@
           tooltip: {
             ...tip,
             trigger: "axis",
-            confine: true,
             axisPointer: { type: "shadow" },
             formatter(params) {
               const s = studios[params[0].dataIndex];
@@ -282,7 +370,6 @@
       }
     }
 
-    // 第 7 图：月度结算账期现金流与四渠道分账结构
     const cFlow = mount("chartRevenueCashflow");
     if (cFlow && data.revenue_cashflow) {
       const flow = data.revenue_cashflow;
@@ -344,5 +431,5 @@
   }
 
   window.addEventListener("resize", () => instances.forEach((inst) => inst && inst.resize()));
-  window.FLCharts = { renderDashboard, renderMiniCost, disposeAll };
+  window.FLCharts = { renderDashboard, renderMiniCost, exportChartPng, disposeAll };
 })();

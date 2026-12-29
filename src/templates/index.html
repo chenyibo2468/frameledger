@@ -77,6 +77,14 @@
   {% endif %}
 </section>
 
+<nav class="readiness-strip todo-strip" aria-label="制片待办速览">
+  <strong>制片待办速览</strong>
+  <a href="{{ url_for('pages.compliance', blocked=1, _anchor='auditLedger') }}">提审阻断 <b>{{ k.blocked_count }}</b> 部</a>
+  <a href="{{ url_for('pages.compliance', warning=1, _anchor='auditLedger') }}">越线提级 <b>{{ k.escalated_count }}</b> 部</a>
+  <a href="{{ url_for('pages.revenues', status='对账中') }}">待核回款 <b>{{ '%.2f'|format(k.reconciling_amount) }}</b> 万</a>
+  <a href="{{ url_for('pages.schedules_board', status='延期') }}">延期通告 <b>{{ k.delayed_schedule_count }}</b> 条</a>
+</nav>
+
 {# 跟手读数柱状微条：悬停任意条柱即刻在顶部读出该剧热度与 ROI，点击直达详情 #}
 {% if summary.scrub_series %}
 {% set max_heat = (summary.scrub_series | map(attribute='heat') | max) or 1 %}
@@ -87,8 +95,9 @@
   <div class="scrub-card">
     <div class="scrub-header">
       <div>
-        <h2 class="scrub-readout-title" id="scrubTitle">{{ summary.scrub_series[0].title }}</h2>
+        <h2 class="scrub-readout-title" id="scrubTitle" aria-live="polite">{{ summary.scrub_series[0].title }}</h2>
         <div class="scrub-readout-sub" id="scrubSub">滑动下方剧目热度条即时扫读单剧表现，点击任意条柱直达档案</div>
+        <a class="panel-meta" id="scrubLink" href="{{ url_for('pages.drama_detail', drama_id=summary.scrub_series[0].id) }}">查看档案 →</a>
       </div>
       <div class="scrub-readout-nums">
         <div>
@@ -111,6 +120,7 @@
       {% set pct = (24 + ((item.heat - floor_heat) / span_heat) * 76) | round | int %}
       <a class="scrub-bar-item {% if loop.first %}is-active{% endif %}"
          href="{{ url_for('pages.drama_detail', drama_id=item.id) }}"
+         aria-label="{{ item.title }}，左右键切换，回车查看档案"
          data-code="{{ item.code }}"
          data-title="{{ item.title }}"
          data-genre="{{ item.genre }}"

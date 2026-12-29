@@ -17,6 +17,7 @@
     <p class="page-desc">真人微短剧按核定预算与累计实支中的较高金额分级，特殊题材直接列入一类。</p>
   </div>
   <div class="action-row">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.audit_logs') }}">变更审计中心</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.analytics_dashboard') }}#complianceChartPanel">查看厂牌分布</a>
     <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_compliance_csv') }}{% if request.args %}?{{ request.args|urlencode }}{% endif %}">导出合规 CSV</a>
   </div>

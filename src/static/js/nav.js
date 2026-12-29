@@ -58,6 +58,7 @@
     if (!container) return;
 
     const items = Array.from(container.querySelectorAll(".scrub-bar-item"));
+    const link = document.getElementById("scrubLink");
     const titleEl = document.getElementById("scrubTitle");
     const subEl = document.getElementById("scrubSub");
     const heatEl = document.getElementById("scrubHeat");
@@ -67,6 +68,8 @@
     function activateItem(item) {
       items.forEach((el) => el.classList.remove("is-active"));
       item.classList.add("is-active");
+      link.setAttribute("href", item.getAttribute("href"));
+      link.setAttribute("aria-label", "查看《" + item.dataset.title + "》档案");
       if (titleEl) titleEl.textContent = item.dataset.title || "";
       if (subEl) {
         subEl.textContent = `${item.dataset.code} · ${item.dataset.genre} · 实支 ${item.dataset.actual} 万 / 预算 ${item.dataset.budget} 万`;
@@ -76,7 +79,13 @@
       if (revEl) revEl.textContent = `${item.dataset.revenue} 万`;
     }
 
-    items.forEach((item) => {
+    items.forEach((item, index) => {
+      item.addEventListener("keydown", event => {
+        if (!["ArrowLeft", "ArrowRight"].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
+        event.preventDefault();
+        const step = event.key === "ArrowLeft" ? -1 : 1;
+        items[(index + step + items.length) % items.length].focus();
+      });
       item.addEventListener("mouseenter", () => {
         container.classList.add("is-scrubbing");
         activateItem(item);
@@ -89,6 +98,10 @@
 
     container.addEventListener("mouseleave", () => {
       container.classList.remove("is-scrubbing");
+    });
+
+    container.addEventListener("focusout", event => {
+      if (!container.contains(event.relatedTarget)) container.classList.remove("is-scrubbing");
     });
 
     if (items[0]) {

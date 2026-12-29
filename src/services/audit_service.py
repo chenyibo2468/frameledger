@@ -1,9 +1,12 @@
 """全站变更追踪。只向当前会话追加记录，提交和回滚均由业务操作负责。"""
 
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from src.extensions import db
 from src.models import AI_PROOFS, AUDIT_ACTIONS, AUDIT_CHECKS, AUDIT_ENTITIES, AuditLog, Drama
+
+ENTITY_LABELS = dict(zip(AUDIT_ENTITIES, ("剧目", "厂牌", "通告", "成本", "合规", "回款"), strict=True))
+ACTION_LABELS = dict(zip(AUDIT_ACTIONS, ("新增", "更新", "移除", "状态变更", "越线提级"), strict=True))
 
 LABELS = {
     "drama_code": "剧目编号", "title": "剧名", "genre": "题材", "channel": "频向", "episodes": "集数",
@@ -49,6 +52,20 @@ def record_escalation(drama, actor, old_tier, new_tier, amount):
                   f"【高优先级】实支 {amount:.2f} 万元，越线提级，{old_tier} → {new_tier}，请安排复审", drama)
 
 
+def audit_filters(args):
+    return {key: args[key].strip() for key in ("entity_type", "action", "q") if args.get(key, "").strip()}
+
+
+def audit_summary():
+    """全库计数不受分页、筛选影响。厂牌事件本来就没有剧号。"""
+    return db.session.query(
+        func.count(AuditLog.id).label("total"),
+        func.count().filter(AuditLog.action == "tier_escalated").label("priority"),
+        func.count().filter(AuditLog.drama_id.is_(None), AuditLog.drama_code != "").label("deleted"),
+        func.count(func.distinct(AuditLog.entity_type)).label("entities"),
+    ).one()
+
+
 def list_audit_logs(*, drama_id=None, entity_type="", action="", q="", page=1, per_page=50) -> dict:
     """按时间倒序，时间相同时按编号倒序。删剧后仍可按编号搜索快照。"""
     query = AuditLog.query
@@ -65,8 +82,11 @@ def list_audit_logs(*, drama_id=None, entity_type="", action="", q="", page=1, p
     if q.strip():
         query = query.filter(or_(*(col.contains(q.strip(), autoescape=True) for col in
                                    (AuditLog.drama_code, AuditLog.drama_title, AuditLog.actor, AuditLog.summary))))
-    total = query.count()
+    query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+    if per_page is None:
+        return {"data": (item.to_dict() for item in query.yield_per(200))}
+    total = query.order_by(None).count()
     pages = max(1, (total + per_page - 1) // per_page)
     page = min(page, pages)
-    items = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).offset((page - 1) * per_page).limit(per_page)
+    items = query.offset((page - 1) * per_page).limit(per_page)
     return {"total": total, "page": page, "pages": pages, "data": [item.to_dict() for item in items]}

@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 from src.extensions import db
 from src.services.audit_service import record_change
 from src.models import Drama, RevenueEntry, REVENUE_CHANNELS, REVENUE_STATUSES
-from src.services.drama_service import ServiceValidationError, csv_text, get_drama_or_404
+from src.services.drama_service import ServiceValidationError, _parse_int, csv_text, get_drama_or_404
 
 
 def _choice(value, choices, field, label):
@@ -118,6 +118,8 @@ def list_revenues(args) -> dict:
     if channel:
         _choice(channel, REVENUE_CHANNELS, "channel_type", "分账类型")
     drama_id = args.get("drama_id")
+    if drama_id:
+        _parse_int(drama_id, "所属剧目", 1, 2**63 - 1, field="drama_id")
     if drama_id and not re.fullmatch(r"[1-9][0-9]*", drama_id):
         raise ServiceValidationError("所属剧目请选择有效的剧目编号", "drama_id")
     keyword = args.get("q", "").strip().casefold()

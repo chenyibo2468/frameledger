@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}变更审计中心 · 帧序 FrameLedger{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">变更审计中心</h1>
+    <p class="page-desc">按剧号追溯每一次变更。剧目移除后，原剧号、剧名和经办记录仍可查询。</p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('api.api_audit_logs', page=result.page, per_page=20, **filters) }}">查看审计 JSON</a>
+    <a class="btn btn-secondary btn-sm" download href="{{ url_for('api.api_export_audit_logs_csv', **filters) }}">导出审计 CSV</a>
+  </div>
+</div>
+<div class="readiness-strip" aria-label="全库审计汇总">
+  <strong>全库事件 {{ summary.total }} 条</strong>
+  <span>高优先级越线 <b>{{ summary.priority }}</b> 条</span>
+  <span>已删剧目留存快照 <b>{{ summary.deleted }}</b> 条</span>
+  <span>覆盖实体 <b>{{ summary.entities }}</b> 类</span>
+</div>
+<form class="filter-bar" method="get" action="{{ url_for('pages.audit_logs') }}">
+  {% for key, label, options in [('entity_type', '对象', entities), ('action', '动作', actions)] %}
+    <select class="select" name="{{ key }}" aria-label="审计{{ label }}">
+      <option value="">全部{{ label }}</option>
+      {% for value, name in options.items() %}
+        <option value="{{ value }}" {% if filters.get(key) == value %}selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  {% endfor %}
+  <input class="input filter-search" type="search" name="q" aria-label="检索变更记录" placeholder="剧号、剧名、经办人或摘要" value="{{ filters.get('q', '') }}">
+  <button class="btn btn-primary btn-sm" type="submit">检索记录</button>
+  <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.audit_logs') }}">重置</a>
+</form>
+<section class="event-ledger">
+  <div class="panel-header">
+    <h2 class="panel-title">变更记录 <span class="panel-meta">共 {{ result.total }} 条</span></h2>
+    <span class="panel-meta">时间倒序（UTC）　{{ result.page }} / {{ result.pages }} 页</span>
+  </div>
+  {% if result.data %}
+    <ol class="audit-timeline">
+      {% for log in result.data %}
+        <li>
+          <time datetime="{{ log.created_at }}Z">{{ log.created_at[:16]|replace('T',' ') }}</time>
+          <div>{{ entities[log.entity_type] }} / {{ actions[log.action] }}<br><span class="text-muted">{{ log.actor }}</span></div>
+          <div>
+            {% if log.drama_id %}
+              <a href="{{ url_for('pages.drama_detail', drama_id=log.drama_id) }}">{{ log.drama_title }}</a>
+            {% elif log.drama_code %}
+              {{ log.drama_title }}
+            {% else %}厂牌档案{% endif %}
+            <div class="mono text-muted">{{ log.drama_code }}</div>
+          </div>
+          <div>
+            {% if log.action == 'tier_escalated' %}<strong class="badge badge-accent">【高优先级】越线提级</strong>{% endif %}
+            {% if log.drama_code and not log.drama_id %}<strong class="badge badge-warning">剧目已删 · 快照留存</strong>{% endif %}
+            <div>{{ log.summary|replace('【高优先级】', '', 1) if log.action == 'tier_escalated' else log.summary }}</div>
+          </div>
+        </li>
+      {% endfor %}
+    </ol>
+  {% else %}
+    <p class="page-desc">未找到匹配的变更记录。可用原剧号重试，或<a class="text-accent" href="{{ url_for('pages.audit_logs') }}">查看全部记录</a>。</p>
+  {% endif %}
+</section>
+{% if result.pages > 1 %}
+<nav class="pagination" aria-label="审计分页">
+  {% for p in range(1, result.pages + 1) %}
+    {% if p in (1, result.pages) or (p - result.page)|abs <= 2 %}
+      <a class="page-pill {{ 'is-active' if p == result.page }}" {% if p == result.page %}aria-current="page"{% endif %}
+         href="{{ url_for('pages.audit_logs', page=p, **filters) }}">{{ p }}</a>
+    {% elif (p - result.page)|abs == 3 %}<span>…</span>{% endif %}
+  {% endfor %}
+</nav>
+{% endif %}
+{% endblock %}

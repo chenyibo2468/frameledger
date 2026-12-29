@@ -17,7 +17,7 @@ from src.blueprints.api import api_bp, api_error
 from src.blueprints.pages import pages_bp
 from src.config import Config, DEFAULT_DB_PATH
 from src.extensions import db
-from src.security import csrf_token, protect_forms
+from src.security import PathInteger, csrf_token, enforce_size_limit, protect_forms, security_headers
 from src.services.drama_service import get_cover_palette
 from src.services.seed_service import init_sqlite_database
 
@@ -41,7 +41,10 @@ def create_app(config_class: type[Config] = Config) -> Flask:
         init_sqlite_database(DEFAULT_DB_PATH, load_seed=True)
 
     db.init_app(app)
+    app.url_map.converters["int"] = PathInteger
+    app.before_request(enforce_size_limit)
     app.before_request(protect_forms)
+    app.after_request(security_headers)
     app.jinja_env.globals["csrf_token"] = csrf_token
 
     # 注册视图与 JSON API 蓝图
@@ -56,8 +59,10 @@ def create_app(config_class: type[Config] = Config) -> Flask:
     def _routing_error(err):
         if request.path.startswith("/api/"):
             return api_error(err)
-        if err.code in (400, 403):
-            return render_template("error.html", code=err.code), err.code
+        if err.code in (400, 403, 405, 413):
+            response = err.get_response()
+            response.set_data(render_template("error.html", code=err.code))
+            return response
         return err
 
     # 全局友好错误页

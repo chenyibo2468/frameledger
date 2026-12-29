@@ -79,7 +79,10 @@ def _parse_int(raw, field_name: str, min_val: int, max_val: int, default: int | 
     if (raw is None or str(raw).strip() == "") and default is not None:
         return default
     try:
-        val = int(str(raw).strip())
+        text = str(raw).strip()
+        if not text.isdecimal():
+            raise ValueError
+        val = int(text)
     except (TypeError, ValueError) as exc:
         raise ServiceValidationError(f"{field_name}必须为整数", field=field or field_name) from exc
     if val < min_val or val > max_val:
@@ -145,13 +148,14 @@ def list_dramas(
 
     kw = (keyword or "").strip()
     if kw:
-        like_expr = f"%{kw}%"
+        literal = kw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        like_expr = f"%{literal}%"
         query = query.filter(
             or_(
-                Drama.title.ilike(like_expr),
-                Drama.drama_code.ilike(like_expr),
-                Drama.logline.ilike(like_expr),
-                Studio.name.ilike(like_expr),
+                Drama.title.ilike(like_expr, escape="\\"),
+                Drama.drama_code.ilike(like_expr, escape="\\"),
+                Drama.logline.ilike(like_expr, escape="\\"),
+                Studio.name.ilike(like_expr, escape="\\"),
             )
         )
 
@@ -259,7 +263,7 @@ def _validate_drama_payload(data: dict, editing_id: int | None = None) -> dict:
     favorites_count = _parse_int(data.get("favorites_count"), "追剧收藏数（万）", 0, 50000, default=0)
     revenue_actual = _parse_float(data.get("revenue_actual"), "累计分账收入（万元）", 0.0, 50000.0, default=0.0)
 
-    studio_id = _parse_int(data.get("studio_id"), "承制厂牌", 1, 999999)
+    studio_id = _parse_int(data.get("studio_id"), "承制厂牌", 1, 2**63 - 1)
     studio = db.session.get(Studio, studio_id)
     if not studio:
         raise ServiceValidationError("所选承制厂牌不存在，请重新选择", field="studio_id")

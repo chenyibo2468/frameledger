@@ -10,6 +10,11 @@
 </div>
 {%- endmacro %}
 
+{% macro stage_badge(stage) -%}
+  {% set colors = {'红果热播': 'accent', '开机拍摄': 'warning', '已收官': 'positive'} %}
+  <span class="badge badge-{{ colors.get(stage, 'neutral') }}"><span class="badge-dot"></span>{{ stage }}</span>
+{%- endmacro %}
+
 {% macro status_badge(status) -%}
 <span class="badge {{ 'badge-accent' if status == '需整改' else 'badge-positive' if status == '审定通过' else 'badge-neutral' }}"><span class="badge-dot"></span>{{ status }}</span>
 {%- endmacro %}
