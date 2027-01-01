@@ -10,6 +10,9 @@ __pycache__/
 .coverage
 htmlcov/
 
+# 运行期缓存与上传封面
+data/covers/
+
 # 虚拟环境与编辑器配置
 .venv/
 venv/

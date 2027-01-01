@@ -3,9 +3,16 @@
 {% macro money(value) %}{{ '%.2f'|format(value) }}{% endmacro %}
 <article class="settlement-sheet">
   <header><b>帧序　/　制片决算单</b><span>{{ drama.drama_code }}　　{{ today_str }}</span></header>
-  <h1>{{ drama.title }}</h1>
-  <p>{{ drama.studio.name }}　　{{ drama.genre }} / {{ drama.channel }}　　{{ drama.episodes }} 集　　{{ drama.stage }}</p>
-  <p>开机 {{ drama.start_date }}　　上线 {{ drama.release_date or '待定' }}　　金额单位为万元</p>
+  <div class="settlement-hero-row">
+    {% if drama.has_poster_image %}
+      <img class="settlement-poster" src="{{ drama.cover_url }}" alt="{{ drama.title }} 海报" />
+    {% endif %}
+    <div>
+      <h1>{{ drama.title }}</h1>
+      <p>{{ drama.studio.name }}　　{{ drama.genre }} / {{ drama.channel }}　　{{ drama.episodes }} 集　　{{ drama.stage }}</p>
+      <p>开机 {{ drama.start_date }}　　上线 {{ drama.release_date or '待定' }}　　金额单位为万元{% if drama.is_hongguo_import %}　　来源：红果公开档案导入（模型推演初稿）{% endif %}</p>
+    </div>
+  </div>
   <h2>收支决算</h2>
   <table>
     <thead><tr><th>核定预算</th><th>实际支出</th><th>实支减预算</th><th>累计分账</th><th>已到账</th><th>对账中</th><th>回款率</th></tr></thead>
@@ -16,7 +23,7 @@
       <td>{{ money(drama.revenue_collection_rate) }}%</td>
     </tr></tbody>
   </table>
-  <p>净利 {{ money(drama.net_profit) }}　　净 ROI {{ money(drama.net_roi) }} 倍{% if drama.is_estimated_cost %}（按预算估算）{% endif %}
+  <p>净利 {{ money(drama.net_profit) }}　　分账收入倍数 {{ money(drama.revenue_multiple) }}x　　净投资回报率 ROI {{ drama.true_roi_pct|roi_pct }}{% if drama.is_estimated_cost %}（按预算估算）{% endif %}
     {% if drama.revenue_actual and not drama.revenue_entries %}　　手填分账尚无到账明细{% endif %}</p>
   <h2>合规备案与 12 月 1 日提审新规</h2>
   <p>{{ audit.filing_code }}　　{{ drama.current_tier }}　　{{ audit.audit_status }}　　审核人 {{ audit.reviewer }}</p>

@@ -13,9 +13,11 @@
       <h1 class="page-title">红果制片与分账数据洞察</h1>
       <p class="page-desc">七图联读制作投入与回款。上线月看剧目表现，结算月看资金到账。</p>
     </div>
-    <div style="display:flex;align-items:center;gap:12px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
       <span id="analyticsSyncStatus" class="mono text-muted" style="font-size:12px;">正在初始化看板…</span>
-      <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.revenues') }}">查看回款台账</a>
+      <a class="btn btn-secondary btn-sm" id="exportXlsxBtn" download href="{{ url_for('api.api_export_workbook_xlsx') }}">导出 5 表 Excel</a>
+      <a class="btn btn-secondary btn-sm" id="exportZipBtn" download href="{{ url_for('api.api_export_audit_pack_zip') }}">结项审计包 (.zip)</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.revenues') }}">回款台账</a>
     </div>
   </div>
 
@@ -63,14 +65,35 @@
     <div class="stat-tile">
       <div class="kpi-label">红果累计分账</div>
       <div class="kpi-value text-positive" id="kpiRevenue">--</div>
+      <div class="kpi-sub" id="kpiPortfolioReturn"></div>
     </div>
     <div class="stat-tile">
-      <div class="kpi-label">平均热度 / 净 ROI</div>
+      <div class="kpi-label">平均热度 / 已变现平均分账收入倍数</div>
       <div class="kpi-value" style="font-size:19px;">
         <span id="kpiAvgHeat">--</span>
         <span class="text-muted" style="font-size:13px;"> · </span>
         <span id="kpiAvgRoi" class="text-positive">--</span>
       </div>
+      <div class="kpi-sub" id="kpiAvgReturn"></div>
+    </div>
+  </section>
+
+  <section class="return-guide" aria-label="财务口径说明">
+    <div>
+      <strong>单剧 · 财务口径</strong>
+      <span>分账收入倍数 = 分账 ÷ 成本基数</span>
+      <span>净投资回报率 ROI = (分账 − 成本基数) ÷ 成本基数 × 100%</span>
+      <span>有分账但无实支时，以核定预算估算成本。</span>
+    </div>
+    <div>
+      <strong>算术平均 · <span id="basisCount">已变现 {{ returns.monetized_count }} 部</span></strong>
+      <b class="mono" id="basisMean">{{ '%.2fx'|format(returns.avg_revenue_multiple) if returns.monetized_count else '—' }} / {{ returns.avg_true_roi_pct|roi_pct }}</b>
+      <span>逐剧计算倍数和 ROI，再等权平均。</span>
+    </div>
+    <div>
+      <strong>全盘加权 · 当前筛选</strong>
+      <b class="mono" id="basisPortfolio">{{ '%.2fx'|format(returns.portfolio_revenue_multiple) if returns.portfolio_true_roi_pct is not none else '—' }} / {{ returns.portfolio_true_roi_pct|roi_pct }}</b>
+      <span>总分账 ÷ 总实支，含未变现剧目实支。</span>
     </div>
   </section>
 
@@ -112,9 +135,9 @@
 
     <article class="chart-card span-7">
       <div class="panel-header">
-        <h2 class="panel-title">制作投入 × 红果热度 × 净 ROI 气泡矩阵</h2>
-        <span class="panel-meta">虚线为样本均值四象限参考线，气泡大小表示回报倍数</span>
-        <button class="chart-export" type="button" data-export-chart="chartRoiScatter" aria-label="导出制作投入 × 红果热度 × 净 ROI 气泡矩阵 2x 高清 PNG" disabled>↓ 2× PNG</button>
+        <h2 class="panel-title">制作投入 × 红果热度 × 分账收入倍数 气泡矩阵</h2>
+        <span class="panel-meta" id="scatterRegressionMeta">虚线为样本均值与 OLS 回归趋势线，气泡大小表示回报倍数</span>
+        <button class="chart-export" type="button" data-export-chart="chartRoiScatter" aria-label="导出制作投入 × 红果热度 × 分账收入倍数 气泡矩阵 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartRoiScatter" class="chart-box-tall"></div>
     </article>
@@ -122,7 +145,7 @@
     <article class="chart-card span-5">
       <div class="panel-header">
         <h2 class="panel-title">六大题材赛道五维能力画像</h2>
-        <span class="panel-meta">五项指标按百分制展示，悬停可聚焦单题材</span>
+        <span class="panel-meta">五项指标按百分制展示</span>
         <button class="chart-export" type="button" data-export-chart="chartGenreRadar" aria-label="导出六大题材赛道五维能力画像 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div id="chartGenreRadar" class="chart-box-tall"></div>
@@ -130,13 +153,13 @@
 
     <article class="chart-card span-12" id="complianceChartPanel">
       <div class="panel-header">
-        <h2 class="panel-title">承制厂牌平均净 ROI 与合规分级</h2>
+        <h2 class="panel-title">承制厂牌平均分账收入倍数 与合规分级</h2>
         <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compliance') }}">合规审核 →</a>
-        <button class="chart-export" type="button" data-export-chart="chartCompliance" aria-label="导出承制厂牌平均净 ROI 与合规分级 2x 高清 PNG" disabled>↓ 2× PNG</button>
+        <button class="chart-export" type="button" data-export-chart="chartCompliance" aria-label="导出承制厂牌平均分账收入倍数 与合规分级 2x 高清 PNG" disabled>↓ 2× PNG</button>
       </div>
       <div class="audit-meta" id="auditCounts"></div>
-      <p class="panel-meta">按有分账剧目的平均净 ROI 降序排列。条长表示剧数，越线剧单列，不重复计入其他分级。</p>
-      <div id="chartCompliance" class="chart-box" role="img" aria-label="厂牌分级剧数与平均净 ROI"></div>
+      <p class="panel-meta">按有分账剧目的平均分账收入倍数降序排列。条长表示剧数，越线剧单列，不重复计入其他分级。</p>
+      <div id="chartCompliance" class="chart-box" role="img" aria-label="厂牌分级剧数与平均分账收入倍数"></div>
     </article>
     <article class="chart-card span-12" id="cashflowPanel">
       <div class="panel-header">
@@ -151,6 +174,94 @@
         <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.revenues', _anchor='revenue-form') }}">登记回款</a>
       </div>
     </article>
+
+    <article class="chart-card span-12" id="sankeyFlowPanel">
+      <div class="panel-header">
+        <h2 class="panel-title">全盘资金流向桑基图（六大科目 → 题材赛道 → 渠道分账/在制资产）</h2>
+        <span class="panel-meta">悬停任意节点自动聚焦资金上下游链路，其余路径淡化</span>
+        <button class="chart-export" type="button" data-export-sankey="sankeyPortfolioCanvas" aria-label="导出全盘资金流向桑基图 2x 高清 PNG" disabled>↓ 2× PNG</button>
+      </div>
+      <div id="sankeyPortfolioCanvas" class="sankey-chart-box" role="img" aria-label="全盘资金流向桑基图"></div>
+    </article>
+  </section>
+  {# Python 统计建模与财务健康智能诊断简报（OLS 回归 + Z-Score 异常凭证 + 题材甜点区间） #}
+  <section class="panel diag-section" id="diagnosticsPanel" aria-live="polite">
+    <div class="panel-header">
+      <div>
+        <h2 class="panel-title">Python 统计建模与财务健康诊断简报</h2>
+        <p class="panel-meta" style="margin:4px 0 0;">基于当前筛选口径实时执行 OLS 线性回归、Z-Score 科目异常侦测与题材历史成本分析。</p>
+      </div>
+      <div class="action-row">
+        <span class="diag-health-pill mono">财务健康指数 <strong id="diagHealthScore">--</strong> / 100</span>
+        <a class="btn btn-secondary btn-sm" id="diagExportMdBtn" download href="{{ url_for('api.api_analytics_report_md') }}">导出复盘简报 (.md)</a>
+      </div>
+    </div>
+
+    <ol class="diag-headline-list" id="diagHeadlines"></ol>
+
+    <div class="diag-two-col">
+      <div>
+        <div class="panel-header" style="margin-bottom:10px;">
+          <h3 class="panel-title" style="font-size:15.5px;">Z-Score 异常成本凭证侦测</h3>
+          <span class="panel-meta" id="diagAnomalyCount">—</span>
+        </div>
+        <div class="ledger-table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>级别 / 剧目</th>
+                <th>科目</th>
+                <th class="num-right">实支 / 均值</th>
+                <th class="num-right">Z 值</th>
+              </tr>
+            </thead>
+            <tbody id="diagAnomalyRows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-header" style="margin-bottom:10px;">
+          <h3 class="panel-title" style="font-size:15.5px;">分题材历史成本区间</h3>
+          <span class="panel-meta">按已变现样本分账收入倍数取前 50%（奇数向上取整）</span>
+        </div>
+        <div class="ledger-table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>题材赛道</th>
+                <th>前半组成本</th>
+                <th class="num-right">平均分账收入倍数 / 净投资回报率 ROI（%）</th>
+                <th>标杆与配资建议</th>
+              </tr>
+            </thead>
+            <tbody id="diagSweetSpotRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:20px;">
+      <div class="panel-header" style="margin-bottom:10px;">
+        <h3 class="panel-title" style="font-size:15.5px;">在拍剧 EFC（完工总成本预测）与未来越级前置预警</h3>
+        <span class="panel-meta" id="diagEfcCount">—</span>
+      </div>
+      <div class="ledger-table-wrap">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>风险级别 / 剧目</th>
+              <th>拍摄进度</th>
+              <th class="num-right">预算 / 实支</th>
+              <th class="num-right">预测完工 EFC</th>
+              <th class="num-right">CPI</th>
+              <th>预测监管分级与处置提示</th>
+            </tr>
+          </thead>
+          <tbody id="diagEfcRows"></tbody>
+        </table>
+      </div>
+    </div>
   </section>
 </div>
 {% endblock %}

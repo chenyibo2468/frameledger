@@ -9,12 +9,13 @@
     <p class="page-desc">已到账与对账中款项均计入分账。点击流水状态可确认到账或转回对账。</p>
   </div>
   <div class="action-row">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.batch_import_page') }}">CSV 批量导入</a>
     <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.analytics_dashboard') }}#cashflowPanel">查看月度现金流</a>
     <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_revenues_csv', **query_args) }}">导出当前回款 CSV</a>
   </div>
 </header>
 {% set gsum = global_summary %}
-{{ revenue.metrics(gsum.total_revenue, gsum.revenue_received, gsum.revenue_reconciling, count=gsum.count, roi=gsum.net_roi) }}
+{{ revenue.metrics(gsum.total_revenue, gsum.revenue_received, gsum.revenue_reconciling, count=gsum.count, portfolio=gsum) }}
 {% if gsum.manual_revenue %}
 <p class="kpi-sub">累计分账含手填收入 {{ '%.2f'|format(gsum.manual_revenue) }} 万元，尚未归入到账状态。登记首笔回款将替代该剧手填收入，请逐笔补齐。</p>
 {% endif %}

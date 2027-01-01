@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from src.extensions import db
 from src.services.audit_service import record_change
-from src.models import Drama, RevenueEntry, REVENUE_CHANNELS, REVENUE_STATUSES
+from src.models import aggregate_returns, Drama, RevenueEntry, REVENUE_CHANNELS, REVENUE_STATUSES
 from src.services.drama_service import ServiceValidationError, _parse_int, csv_text, get_drama_or_404
 
 
@@ -142,8 +142,8 @@ def list_revenues(args) -> dict:
     manual = round(sum(d.revenue_actual for d in dramas if not d.revenue_entries), 2)
     totals["manual_revenue"] = manual
     totals["total_revenue"] = round(totals["total_revenue"] + manual, 2)
-    rois = [d.net_roi for d in dramas if d.revenue_actual > 0]
-    totals["net_roi"] = round(sum(rois) / len(rois), 2) if rois else 0.0
+    totals.update(aggregate_returns(dramas))
+    totals["net_roi"] = totals["avg_revenue_multiple"]
     return {"items": items, "dramas": dramas, "summary": _summary(items), "global_summary": totals}
 
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/audit.html" import stage_badge %}
 {% from "partials/cover_svg.html" import render_slate_cover %}
 
 {% from "partials/audit.html" import readiness %}
@@ -8,9 +9,15 @@
 <div class="page-header">
   <div>
     <h1 class="page-title">红果短剧片单库</h1>
-    <p class="page-desc">共检索到 <strong class="mono">{{ result.total }}</strong> 部短剧档案，支持关键词搜索、多维条件组合过滤、双视图切换与 CSV 导出。</p>
+    <p class="page-desc">共检索到 <strong class="mono">{{ result.total }}</strong> 部短剧档案，支持关键词搜索、多维条件组合过滤、三视图切换与 CSV 导出。</p>
   </div>
   <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compare_dramas') }}">
+      多剧竞品对比
+    </a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.discover_hongguo', q=filters.q) if filters.q else url_for('pages.discover_hongguo') }}">
+      红果全网搜剧
+    </a>
     <a class="btn btn-secondary btn-sm"
        href="{{ url_for('api.api_export_dramas_csv', **query_args) }}">
       导出当前 CSV
@@ -53,7 +60,7 @@
 
   <select class="select" name="sort" aria-label="排序方式">
     <option value="heat_desc" {% if filters.sort == 'heat_desc' %}selected{% endif %}>按红果热度降序</option>
-    <option value="roi_desc" {% if filters.sort == 'roi_desc' %}selected{% endif %}>按净 ROI 降序</option>
+    <option value="roi_desc" {% if filters.sort == 'roi_desc' %}selected{% endif %}>按分账收入倍数 降序</option>
     <option value="budget_desc" {% if filters.sort == 'budget_desc' %}selected{% endif %}>按核定预算降序</option>
     <option value="overrun_desc" {% if filters.sort == 'overrun_desc' %}selected{% endif %}>按超支率降序</option>
     <option value="date_desc" {% if filters.sort == 'date_desc' %}selected{% endif %}>按开机时间最新</option>
@@ -78,21 +85,80 @@
        href="{{ url_for('pages.dramas_list', view='grid', **query_args) }}">画册视图</a>
     <a class="btn btn-sm {% if filters.view == 'table' %}btn-secondary{% else %}btn-ghost{% endif %}"
        href="{{ url_for('pages.dramas_list', view='table', **query_args) }}">台账表视图</a>
+    <a class="btn btn-sm {% if filters.view == 'board' %}btn-secondary{% else %}btn-ghost{% endif %}"
+       href="{{ url_for('pages.dramas_list', view='board', **query_args) }}">制片看板</a>
   </div>
 </form>
+
+{% if filters.q and result['items'] %}
+<div class="discover-inline-strip">
+  <span>未找到想核查的红果新剧？可直接检索红果公开档案并自动推演全周期成本与分账流水。</span>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.discover_hongguo', q=filters.q) }}">去红果全网检索「{{ filters.q }}」 →</a>
+</div>
+{% endif %}
 
 {% if not result['items'] %}
 <div class="panel" style="text-align:center;padding:56px 24px;">
   <h2 class="serif" style="margin:0 0 8px;">未检索到符合条件的红果短剧</h2>
-  <p class="text-muted" style="margin:0 0 20px;">可以放宽筛选条件，或直接立项录入一部新短剧档案。</p>
-  <div style="display:flex;gap:12px;justify-content:center;">
+  {% if filters.q %}
+  <p class="text-muted" style="margin:0 0 20px;">本地台账尚未收录《{{ filters.q }}》，可一键直连红果公开档案拉取真实海报并推演全周期流水。</p>
+  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+    <a class="btn btn-primary" href="{{ url_for('pages.discover_hongguo', q=filters.q) }}">检索红果《{{ filters.q }}》并推演流水 →</a>
     <a class="btn btn-secondary" href="{{ url_for('pages.dramas_list') }}">清除筛选条件</a>
-    <a class="btn btn-primary" href="{{ url_for('pages.drama_create') }}">立项新短剧</a>
+    <a class="btn btn-ghost" href="{{ url_for('pages.drama_create') }}">手工立项新剧</a>
   </div>
+  {% else %}
+  <p class="text-muted" style="margin:0 0 20px;">可以放宽筛选条件，或前往红果全网搜剧一键导入真实短剧档案。</p>
+  <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+    <a class="btn btn-secondary" href="{{ url_for('pages.dramas_list') }}">清除筛选条件</a>
+    <a class="btn btn-primary" href="{{ url_for('pages.discover_hongguo') }}">红果全网搜剧</a>
+  </div>
+  {% endif %}
 </div>
+{% elif filters.view == 'board' %}
+<div class="kanban-hint">
+  <span><strong>制片流水线看板：</strong>拖拽剧目卡跨列流转阶段；若剧目未通过 12 月 1 日合规核验（单集 &lt;60 秒或 AI 缺证），拖入「投流测试 / 红果热播 / 已收官」时将触发门禁实时拦截。</span>
+  <span class="mono text-muted">共展示 {{ result['items']|length }} 部剧目</span>
+</div>
+<div id="kanbanStatusMsg" role="status" data-producer="{{ 1 if current_role_info().key == 'producer' else 0 }}"></div>
+<section class="kanban-board" id="productionKanban" aria-label="制片流水线六阶段看板">
+  {% for st in stages %}
+  {% set col_items = board_columns.get(st, []) %}
+  <div class="kanban-col" data-kanban-stage="{{ st }}">
+    <header class="kanban-col-head">
+      <strong>{{ st }}</strong>
+      <span class="kanban-count mono">{{ col_items|length }}</span>
+    </header>
+    <div class="kanban-col-body" data-kanban-dropzone="{{ st }}">
+      {% for d in col_items %}
+      <article class="kanban-card" draggable="true" data-drama-id="{{ d.id }}" data-drama-title="{{ d.title }}" data-stage="{{ d.stage }}" data-ready="{{ 1 if d.submission_ready else 0 }}">
+        <div class="kanban-card-top">
+          <div class="kanban-thumb">{{ render_slate_cover(d, compact=True) }}</div>
+          <div class="kanban-card-meta">
+            <span class="mono text-muted" style="font-size:11px;">{{ d.drama_code }}</span>
+            <a class="kanban-card-title" title="{{ d.title }}" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">{{ d.title }}</a>
+            <div class="text-muted" style="font-size:11.5px;">{{ d.genre }} · {{ d.studio.name if d.studio else "" }}</div>
+          </div>
+        </div>
+        {% if not d.submission_ready and st in ('投流测试', '红果热播', '已收官') %}
+        <a class="history-flag" title="{{ d.submission_blockers|join('；') }}" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}#compliance">历史阻断待补证</a>
+        {% endif %}
+        <div class="kanban-card-foot">
+          <span class="mono {% if d.is_over_budget %}text-accent{% endif %}">{{ "%.0f"|format(d.actual_cost) }}/{{ "%.0f"|format(d.budget_planned) }}万</span>
+          <span class="badge {% if d.submission_ready %}badge-positive{% else %}badge-accent{% endif %}">{{ "可提审" if d.submission_ready else "阻断" }}</span>
+          <button type="button" class="btn btn-ghost btn-xs" data-quick-peek="{{ d.id }}">速览</button>
+        </div>
+      </article>
+      {% else %}
+      <div class="kanban-empty">拖拽剧目卡至此阶段</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</section>
 {% elif filters.view == 'table' %}
 <div class="ledger-table-wrap">
-  <table class="ledger-table catalog-table">
+  <table class="ledger-table catalog-table" data-kb-list>
     <thead>
       <tr>
         <th>编号</th>
@@ -104,23 +170,21 @@
         <th class="num-right">实支(万)</th>
         <th class="num-right">偏差率</th>
         <th class="num-right">红果热度</th>
-        <th class="num-right">净 ROI</th>
+        <th class="num-right">分账收入倍数 / ROI</th>
         <th style="text-align:right;white-space:nowrap;">操作</th>
       </tr>
     </thead>
     <tbody>
       {% for d in result['items'] %}
-      <tr>
+      <tr data-kb-row data-kb-href="{{ url_for('pages.drama_detail', drama_id=d.id) }}" data-kb-peek="{{ d.id }}">
         <td class="mono text-muted">{{ d.drama_code }}</td>
-        <td><a href="{{ url_for('pages.drama_detail', drama_id=d.id) }}" style="font-weight:600;">{{ d.title }}</a>
+        <td><a class="catalog-title" title="{{ d.title }}" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">{{ d.title }}</a>
           <div class="catalog-review">{{ d.current_tier }}{{ readiness(d) }}</div>
         </td>
         <td>{{ d.genre }} · {{ d.channel }}</td>
         <td>{{ d.studio.name if d.studio else "" }}</td>
         <td>
-          <span class="badge {% if d.stage == '红果热播' %}badge-accent{% elif d.stage == '开机拍摄' %}badge-warning{% elif d.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
-            <span class="badge-dot"></span>{{ d.stage }}
-          </span>
+          {{ stage_badge(d.stage) }}
         </td>
         <td class="num-right">{{ "%.1f"|format(d.budget_planned) }}</td>
         <td class="num-right">{{ "%.1f"|format(d.actual_cost) }}</td>
@@ -128,9 +192,10 @@
           {{ "%+.1f%%"|format(d.overrun_rate) }}
         </td>
         <td class="num-right">{{ d.hongguo_heat ~ 'W' if d.hongguo_heat else '--' }}</td>
-        <td class="num-right">{{ "%.2fx"|format(d.net_roi) if d.net_roi else '--' }}</td>
+        <td class="num-right">{{ "%.2fx"|format(d.revenue_multiple) }} / {{ d.true_roi_pct|roi_pct }}</td>
         <td style="text-align:right;white-space:nowrap;">
-          <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">档案</a>
+          <button type="button" class="btn btn-ghost btn-sm" data-quick-peek="{{ d.id }}">速览</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-compare-add data-drama-id="{{ d.id }}" data-drama-title="{{ d.title }}" data-drama-code="{{ d.drama_code }}">+对比</button>
           <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.drama_edit', drama_id=d.id) }}">编辑</a>
         </td>
       </tr>
@@ -141,39 +206,43 @@
 {% else %}
 <div class="drama-grid">
   {% for d in result['items'] %}
-  <a class="drama-card" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">
-    <div class="drama-thumb">{{ render_slate_cover(d, compact=True) }}</div>
-    <div class="drama-card-body">
-      <div class="drama-card-top">
-        <span class="drama-code">{{ d.drama_code }}</span>
-        <span class="badge {% if d.stage == '红果热播' %}badge-accent{% elif d.stage == '开机拍摄' %}badge-warning{% elif d.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
-          <span class="badge-dot"></span>{{ d.stage }}
-        </span>
+  <article class="drama-card-shell">
+    <a class="drama-card" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">
+      <div class="drama-thumb">{{ render_slate_cover(d, compact=True) }}</div>
+      <div class="drama-card-body">
+        <div class="drama-card-top">
+          <span class="drama-code">{{ d.drama_code }}{% if d.is_hongguo_import %} · 红果直采{% endif %}</span>
+          {{ stage_badge(d.stage) }}
+        </div>
+        <h3 class="drama-card-title" title="{{ d.title }}">{{ d.title }}</h3>
+        <div class="drama-card-sub">{{ d.genre }} · {{ d.channel }} · {{ d.episodes }}集 · {{ d.studio.name if d.studio else "" }}</div>
+        <div class="card-review">{{ d.current_tier }} {{ readiness(d) }}</div>
+        <div class="drama-card-stats">
+          <div>
+            <span class="mini-metric-label">预算/实支</span>
+            <span class="mini-metric-val {% if d.is_over_budget %}text-accent{% endif %}">{{ "%.0f"|format(d.budget_planned) }}/{{ "%.0f"|format(d.actual_cost) }}万</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">红果热度</span>
+            <span class="mini-metric-val">{{ d.hongguo_heat ~ 'W' if d.hongguo_heat else '待上线' }}</span>
+          </div>
+          <div>
+            <span class="mini-metric-label">分账收入倍数</span>
+            <span class="mini-metric-val {% if d.revenue_multiple >= 2.5 %}text-positive{% endif %}">{{ "%.2fx"|format(d.revenue_multiple) }}</span>
+          </div>
+        </div>
       </div>
-      <h3 class="drama-card-title" title="{{ d.title }}">{{ d.title }}</h3>
-      <div class="drama-card-sub">{{ d.genre }} · {{ d.channel }} · {{ d.episodes }}集 · {{ d.studio.name if d.studio else "" }}</div>
-      <div class="card-review">{{ d.current_tier }} {{ readiness(d) }}</div>
-      <div class="drama-card-stats">
-        <div>
-          <span class="mini-metric-label">预算/实支</span>
-          <span class="mini-metric-val {% if d.is_over_budget %}text-accent{% endif %}">{{ "%.0f"|format(d.budget_planned) }}/{{ "%.0f"|format(d.actual_cost) }}万</span>
-        </div>
-        <div>
-          <span class="mini-metric-label">红果热度</span>
-          <span class="mini-metric-val">{{ d.hongguo_heat ~ 'W' if d.hongguo_heat else '待上线' }}</span>
-        </div>
-        <div>
-          <span class="mini-metric-label">净 ROI</span>
-          <span class="mini-metric-val {% if d.net_roi >= 2.5 %}text-positive{% endif %}">{{ "%.2fx"|format(d.net_roi) if d.net_roi else '--' }}</span>
-        </div>
-      </div>
+    </a>
+    <div class="drama-card-quickbar">
+      <button type="button" class="card-pill-btn" data-quick-peek="{{ d.id }}">右侧速览</button>
+      <button type="button" class="card-pill-btn" data-compare-add data-drama-id="{{ d.id }}" data-drama-title="{{ d.title }}" data-drama-code="{{ d.drama_code }}">+ 加入对比</button>
     </div>
-  </a>
+  </article>
   {% endfor %}
 </div>
 {% endif %}
 
-{% if result.pages > 1 %}
+{% if result.pages > 1 and filters.view != 'board' %}
 <nav class="pagination" aria-label="分页导航">
   {% for p in range(1, result.pages + 1) %}
     <a class="page-pill {% if p == result.page %}is-active{% endif %}"
@@ -183,4 +252,8 @@
   {% endfor %}
 </nav>
 {% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/board_gantt.js') }}"></script>
 {% endblock %}

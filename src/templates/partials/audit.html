@@ -31,3 +31,21 @@
   <span class="{{ 'text-accent' if count < 4 }}">{{ 'AI 4/4' if count == 4 else 'AI 缺' ~ (4-count) }}</span>
 {% else %}无 AI{% endif %}
 {%- endmacro %}
+
+{% macro history_badge(summary) -%}
+  {% if '历史补录' in summary or '历史剧目补录' in summary %}
+    {% if summary.startswith('【RBAC 越权拦截】') %}
+      <span class="badge badge-accent" data-history="denied">历史补录 · 已拦截</span>
+    {% else %}
+      <span class="badge badge-warning" data-history="recorded">历史补录</span>
+    {% endif %}
+  {% endif %}
+{%- endmacro %}
+
+{% macro backfill_reason() -%}
+  <label class="form-field">
+    <span class="form-label">补录原因（至少 6 个非空白字符）</span>
+    <textarea class="textarea" rows="2" name="backfill_reason" minlength="6" required
+              placeholder="请说明原始记录的出处和订正依据"></textarea>
+  </label>
+{%- endmacro %}

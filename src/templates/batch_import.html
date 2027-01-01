@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}财务 CSV 批量预检导入 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">财务 CSV 批量预检与原子导入</h1>
+    <p class="page-desc">面向剧组财务对账单与平台月度结算单：先执行 Dry-Run 逐行校验与 100 万监管越线事前预警，确认零报错后单事务原子落库。</p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.revenues') }}">返回分账回款台账</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">返回短剧片单库</a>
+  </div>
+</div>
+
+<section class="panel batch-import-card">
+  <div class="batch-kind-row">
+    <div class="spec-segmented" id="batchKindGroup" style="max-width:340px;">
+      <button type="button" class="spec-btn is-active" data-kind="budget">制作成本流水</button>
+      <button type="button" class="spec-btn" data-kind="revenue">分账回款流水</button>
+    </div>
+    <div class="action-row">
+      <a class="btn btn-secondary btn-sm" id="batchTemplateLink" download href="{{ url_for('api.api_batch_import_template', kind='budget') }}">
+        下载标准 CSV 模板（含示范行）
+      </a>
+      <button type="button" class="btn btn-ghost btn-sm" id="fillDemoCsvBtn">填入示范 CSV 体验预检</button>
+    </div>
+  </div>
+
+  <div class="batch-input-grid">
+    <div class="form-field">
+      <label class="form-label" for="batchFileInput">上传本地 CSV 文件（UTF-8 / GBK，≤ 1 MB，最多 200 行）</label>
+      <input class="input" id="batchFileInput" type="file" accept=".csv,text/csv" />
+      <small class="form-hint" id="batchHeaderHint">必需表头：drama_code, category, planned_amount, actual_amount, spent_date, handler, voucher_note</small>
+    </div>
+    <div class="form-field">
+      <label class="form-label" for="batchCsvText">或直接粘贴 CSV 内容（支持从 Excel 复制后整理）</label>
+      <textarea class="textarea mono" id="batchCsvText" rows="5" placeholder="粘贴包含表头的 CSV 文本，或点击上方「填入示范 CSV 体验预检」…"></textarea>
+    </div>
+  </div>
+
+  <div class="batch-actions">
+    <button type="button" class="btn btn-secondary" id="batchPreviewBtn">第一步：执行 Dry-Run 逐行体检（不写库）</button>
+    <button type="button" class="btn btn-primary" id="batchCommitBtn" disabled>第二步：确认原子写入 SQLite</button>
+  </div>
+
+  <div id="batchStatusNotice" class="flash-item" style="display:none;margin-top:16px;"></div>
+</section>
+
+<section id="batchPreviewPanel" class="panel" style="margin-top:24px;" hidden aria-live="polite">
+  <div class="panel-header">
+    <h2 class="panel-title">预检试跑结果</h2>
+    <span class="panel-meta mono" id="batchPreviewSummary">—</span>
+  </div>
+
+  <div id="batchEscalationBox" class="audit-alert" style="margin-bottom:16px;" hidden></div>
+
+  <div class="ledger-table-wrap">
+    <table class="ledger-table">
+      <thead>
+        <tr>
+          <th>行号</th>
+          <th>状态</th>
+          <th>剧目编号 / 剧名</th>
+          <th>业务科目或账期渠道</th>
+          <th class="num-right">金额（万）</th>
+          <th>日期 / 经办人</th>
+          <th>体检明细与报错定位</th>
+        </tr>
+      </thead>
+      <tbody id="batchPreviewRows"></tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/batch_import.js') }}"></script>
+{% endblock %}

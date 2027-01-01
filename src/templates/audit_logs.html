@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from 'partials/audit.html' import history_badge %}
 {% block title %}变更审计中心 · 帧序 FrameLedger{% endblock %}
 {% block content %}
 <div class="page-header">
@@ -28,6 +29,7 @@
   {% endfor %}
   <input class="input filter-search" type="search" name="q" aria-label="检索变更记录" placeholder="剧号、剧名、经办人或摘要" value="{{ filters.get('q', '') }}">
   <button class="btn btn-primary btn-sm" type="submit">检索记录</button>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.audit_logs', q='历史补录') }}">仅看历史补录</a>
   <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.audit_logs') }}">重置</a>
 </form>
 <section class="event-ledger">
@@ -52,7 +54,7 @@
           <div>
             {% if log.action == 'tier_escalated' %}<strong class="badge badge-accent">【高优先级】越线提级</strong>{% endif %}
             {% if log.drama_code and not log.drama_id %}<strong class="badge badge-warning">剧目已删 · 快照留存</strong>{% endif %}
-            <div>{{ log.summary|replace('【高优先级】', '', 1) if log.action == 'tier_escalated' else log.summary }}</div>
+            <div>{{ history_badge(log.summary) }} {{ log.summary|replace('【高优先级】', '', 1) if log.action == 'tier_escalated' else log.summary }}</div>
           </div>
         </li>
       {% endfor %}

@@ -92,7 +92,7 @@
     </tr></thead>
     <tbody>
       {% for row in items %}
-      <tr>
+      <tr data-kb-row data-kb-href="{{ url_for('pages.drama_detail', drama_id=row.drama_id) }}" data-kb-peek="{{ row.drama_id }}">
         <td><a href="{{ url_for('pages.drama_detail', drama_id=row.drama_id) }}">{{ row.drama_title }}</a>
           <small class="mono">{{ row.drama_code }}{% if row.is_special %} · 特殊题材{% endif %}</small></td>
         <td><span class="mono">{{ row.filing_code }}</span><small>{{ row.reviewer }}</small></td>
@@ -103,7 +103,10 @@
         <td><span class="{{ 'text-accent' if row.min_episode_seconds < 60 }}">{{ row.min_episode_seconds }} 秒</span>
           <small>{{ proof_progress(row) }}</small></td>
         <td>{{ status_badge(row.audit_status) }}{{ readiness(row) }}</td>
-        <td>{{ edit_button(row) }}</td>
+        <td style="white-space:nowrap;">
+          <button type="button" class="btn btn-ghost btn-sm" data-quick-peek="{{ row.drama_id }}">速览</button>
+          {{ edit_button(row) }}
+        </td>
       </tr>
       {% else %}
       <tr><td colspan="8">暂无符合条件的剧目。<a class="text-accent" href="{{ url_for('pages.compliance') }}">清除筛选</a></td></tr>

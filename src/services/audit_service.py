@@ -14,7 +14,8 @@ LABELS = {
     "budget_planned": "预算（万元）", "is_special": "特殊题材", "revenue_actual": "分账（万元）",
     "min_episode_seconds": "单集最短时长（秒）", "has_ai_content": "含 AI 生成内容",
     "hongguo_heat": "峰值热度", "favorites_count": "追剧收藏", "logline": "剧情简介",
-    "cover_palette": "封面配色", "name": "厂牌名", "producer": "总制片人", "lead_director": "核心导演",
+    "cover_palette": "封面配色", "cover_path": "封面海报", "cover_source": "封面模式", "data_origin": "档案来源",
+    "name": "厂牌名", "producer": "总制片人", "lead_director": "核心导演",
     "city": "驻地", "tier": "厂牌等级", "contact": "联络方式", "notes": "备注",
     "filing_code": "备案号", "audit_status": "审核状态", "reviewer": "审核责任人",
     "review_notes": "审查意见", "ai_proof_ref": "AI 证明归档编号", **AUDIT_CHECKS, **AI_PROOFS,
@@ -80,8 +81,11 @@ def list_audit_logs(*, drama_id=None, entity_type="", action="", q="", page=1, p
             raise ValueError("审计动作无效")
         query = query.filter_by(action=action)
     if q.strip():
-        query = query.filter(or_(*(col.contains(q.strip(), autoescape=True) for col in
-                                   (AuditLog.drama_code, AuditLog.drama_title, AuditLog.actor, AuditLog.summary))))
+        matches = [col.contains(q.strip(), autoescape=True) for col in
+                   (AuditLog.drama_code, AuditLog.drama_title, AuditLog.actor, AuditLog.summary)]
+        if q.strip() == "历史补录":
+            matches.append(AuditLog.summary.contains("历史剧目补录"))  # 兼容旧版越权审计
+        query = query.filter(or_(*matches))
     query = query.order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
     if per_page is None:
         return {"data": (item.to_dict() for item in query.yield_per(200))}

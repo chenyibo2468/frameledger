@@ -6,7 +6,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from src.extensions import db
 from src.services.audit_service import describe_changes, record_change
 from src.models import (
-    AI_PROOFS, AUDIT_CHECKS, AUDIT_STATUSES, REGULATORY_TIERS, ComplianceAudit, Drama,
+    aggregate_returns, AI_PROOFS, AUDIT_CHECKS, AUDIT_STATUSES, REGULATORY_TIERS, ComplianceAudit, Drama,
     compute_regulatory_tier as compute_regulatory_tier,
 )
 from src.services.drama_service import (
@@ -139,10 +139,9 @@ def compliance_distribution(dramas: list[Drama]) -> dict:
             label = "越线提级" if drama.is_tier_escalated else tier_labels[drama.current_tier]
             counts[label] += 1
             buckets[label] += 1
-        rois = [d.net_roi for d in projects if d.revenue_actual > 0]
         studios.append({
-            "studio_id": projects[0].studio_id, "name": name, "count": len(projects), "monetized_count": len(rois),
-            "avg_roi": round(sum(rois) / len(rois), 2) if rois else 0.0,
+            "studio_id": projects[0].studio_id, "name": name, "count": len(projects),
+            **aggregate_returns(projects),
             "distribution": counts,
         })
     studios.sort(key=lambda s: (-s["avg_roi"], -s["count"], s["name"]))

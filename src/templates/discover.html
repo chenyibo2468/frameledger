@@ -1,0 +1,328 @@
+{% extends "base.html" %}
+
+{% block title %}红果全网搜剧与流水精算 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<section class="discover-hero">
+  <div class="discover-hero-copy">
+    <h1 class="page-title">红果全网搜剧与制片流水精算</h1>
+    <p class="page-desc">
+      输入任意本地未收录的红果短剧名，实时拉取公开真实海报与剧目档案，并依据本库同题材历史基准与红果 IAA 衰减模型动态推演全周期成本、月度分账回款、拍摄通告与合规预检。
+    </p>
+  </div>
+
+  <form id="discoverSearchForm" class="discover-search-bar" method="get" action="{{ url_for('pages.discover_hongguo') }}">
+    <input id="discoverQueryInput" class="input discover-search-input" type="search" name="q"
+           value="{{ query }}" maxlength="80" autocomplete="off"
+           placeholder="输入任意红果短剧名，如：好一个乖乖女、家里家外、一品布衣、盛夏芬德拉、好雨知时节…"
+           aria-label="检索红果微短剧" />
+    <button id="discoverSearchBtn" class="btn btn-primary" type="submit">全网检索并推演</button>
+  </form>
+
+  <div class="discover-hot-row" aria-label="热门红果短剧快捷试搜">
+    <span class="discover-hot-label">快捷试搜</span>
+    {% for kw in showcase.hot_keywords %}
+      <button type="button" class="discover-chip" data-quick-query="{{ kw }}">{{ kw }}</button>
+    {% endfor %}
+    <span class="discover-status mono" id="discoverStatusText">
+      离线快照已内置 {{ showcase.total_catalog }} 部真实红果短剧 · 支持联网实时检索未收录剧目
+    </span>
+    <button type="button" class="btn btn-secondary btn-sm" id="hongguoSyncBtn" style="margin-left:auto;">增量同步剧场 Diff</button>
+  </div>
+  <div id="hongguoSyncResult" class="sync-diff-panel" hidden></div>
+</section>
+
+{# 若本地台账已存在同名或相近剧目，给出对照直达条 #}
+<section id="localMatchesPanel" class="discover-local-strip" hidden></section>
+
+{# 搜索命中候选结果横向/网格区 #}
+<section id="searchResultsSection" class="section-block" hidden>
+  <div class="section-head">
+    <div>
+      <h2 class="section-title" id="searchResultsHeading">检索结果</h2>
+      <p class="panel-meta" id="searchResultsSub" style="margin:4px 0 0;">点击任意剧目海报卡，立即在下方展开全周期成本、回款流水与合规精算。</p>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="clearSearchBtn">返回红果热播直采榜</button>
+  </div>
+  <div id="searchResultsGrid" class="hg-result-grid"></div>
+</section>
+
+{# 核心唯一视觉与交互焦点：双栏全周期流水精算与一键入库工作台 #}
+<section id="estimatorWorkbench" class="estimator-workbench" hidden aria-live="polite">
+  <div class="estimator-banner">
+    <div>
+      <span class="badge badge-accent">全周期流水精算台</span>
+      <span class="badge badge-neutral" id="estSourceBadge">公开档案</span>
+      <span class="badge badge-warning">财务明细为 Python 行业口径推演 · 入库后可核销转正</span>
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="closeEstimatorBtn">收起精算台</button>
+  </div>
+
+  <template id="importRetry"><button type="button" class="btn btn-secondary btn-sm">改为「后期剪辑」并重新导入</button></template>
+  <div id="importResultNotice" role="status" tabindex="-1" class="flash-item flash-success" style="display:none;margin-bottom:18px;"></div>
+
+  <div class="estimator-grid">
+    {# 左栏：真实 9:16 海报 + 公开元数据 + 交互式假设调参 + 一键导入 7 表 #}
+    <aside class="panel estimator-sidebar">
+      <div class="estimator-poster-wrap" id="estPosterWrap"></div>
+
+      <div class="estimator-meta-block">
+        <h2 class="serif" id="estTitle" style="margin:0 0 6px;font-size:22px;line-height:1.25;">—</h2>
+        <div class="estimator-tags" id="estTags"></div>
+        <p class="estimator-logline" id="estLogline"></p>
+        <dl class="estimator-facts" id="estFacts"></dl>
+      </div>
+
+      <div class="estimator-controls">
+        <div class="panel-header" style="margin-bottom:12px;">
+          <h3 class="panel-title" style="font-size:15px;">制片假设微调（毫秒重算流水）</h3>
+        </div>
+
+        <div class="form-field" style="margin-bottom:12px;">
+          <span class="form-label">制作规格档位</span>
+          <div class="spec-segmented" id="estTierGroup" role="radiogroup" aria-label="制作规格档位">
+            <button type="button" class="spec-btn" data-tier="light">轻体量</button>
+            <button type="button" class="spec-btn is-active" data-tier="standard">标准精品</button>
+            <button type="button" class="spec-btn" data-tier="flagship">S级大制作</button>
+          </div>
+        </div>
+
+        <div class="estimator-control-grid">
+          <label class="form-field">
+            <span class="form-label">制片阶段</span>
+            <select class="select" id="estStage">
+              {% for s in stages %}
+                <option value="{{ s }}" {% if s == '红果热播' %}selected{% endif %}>{{ s }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label class="form-field">
+            <span class="form-label">单集最短时长（秒）</span>
+            <input class="input mono" id="estMinSec" type="number" min="15" max="600" value="75" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">红果峰值热度（万）</span>
+            <input class="input mono" id="estHeat" type="number" min="0" max="100000" step="100" value="6500" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">核定预算（万，留空自动算）</span>
+            <input class="input mono" id="estBudget" type="number" min="1" max="5000" step="0.5" placeholder="按同题材自动算" />
+          </label>
+        </div>
+
+        <div class="estimator-check-row">
+          <label><input type="checkbox" id="estHasAi" /> 含 AI 视效内容（联动后期占比与四证明预检）</label>
+          <label><input type="checkbox" id="estIsSpecial" /> 特殊题材（直入一类重点提级）</label>
+        </div>
+
+        <label class="form-field" style="margin-top:10px;">
+          <span class="form-label">入库归属承制厂牌</span>
+          <select class="select" id="estStudioId">
+            <option value="auto">智能匹配同题材头部厂牌</option>
+            {% for st in studios %}
+              <option value="{{ st.id }}">{{ st.name }}（{{ st.tier }}级 · {{ st.city }}）</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="estimator-hint-check" id="estCreateStudioWrap" hidden>
+          <input type="checkbox" id="estCreateStudio" />
+          <span>按公开出品方「<strong id="estHintCompany"></strong>」自动新建厂牌档案</span>
+        </label>
+
+        <div class="estimator-import-actions">
+          <button type="button" class="btn btn-primary" id="estImportBtn" style="width:100%;">
+            一键导入至帧序台账（写入 7 张业务表）
+          </button>
+          <a id="estExistingLink" class="btn btn-secondary" style="width:100%;display:none;" href="#">
+            已在本地台账中 · 查看既有档案 →
+          </a>
+        </div>
+      </div>
+    </aside>
+
+    {# 右栏：4 格核心 KPI + 合规预检 + 同题材统计基准 + 三大明细流水表 #}
+    <div class="estimator-main">
+      <div class="kpi-ledger estimator-kpis" id="estKpiLedger">
+        <div class="kpi-cell">
+          <div class="kpi-label">核定预算 / 推演实支</div>
+          <div class="kpi-value" id="estKpiBudget">—</div>
+          <div class="kpi-sub" id="estKpiBudgetSub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">预计红果累计分账</div>
+          <div class="kpi-value text-positive" id="estKpiRevenue">—</div>
+          <div class="kpi-sub" id="estKpiRevenueSub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">预计分账收入倍数</div>
+          <div class="kpi-value is-accent" id="estKpiRoi">—</div>
+          <div class="kpi-sub" id="estKpiProfitSub">—</div>
+        </div>
+        <div class="kpi-cell">
+          <div class="kpi-label">保本热度 / 单集成本</div>
+          <div class="kpi-value" id="estKpiBreakeven">—</div>
+          <div class="kpi-sub" id="estKpiPerEpSub">—</div>
+        </div>
+      </div>
+
+      <section class="panel estimator-reg-panel">
+        <div class="panel-header" style="margin-bottom:10px;">
+          <h3 class="panel-title" style="font-size:16px;">广电分级与 12 月 1 日提审预检</h3>
+          <span id="estRegBadge" class="submission">提审就绪</span>
+        </div>
+        <div class="audit-meta" id="estRegMeta"></div>
+        <div id="estRegBlockers" class="blocker-list" hidden></div>
+        <p class="panel-meta" id="estMethodology" style="margin:10px 0 0;"></p>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title" style="font-size:17px;">六大制作成本推演流水（6 笔）</h3>
+          <span class="panel-meta" id="estBenchmarkMeta">—</span>
+        </div>
+        <div class="ledger-table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>费用科目</th>
+                <th class="num-right">预算(万)</th>
+                <th class="num-right">推演实支(万)</th>
+                <th class="num-right">占比</th>
+                <th>预计入账日 / 凭证口径</th>
+              </tr>
+            </thead>
+            <tbody id="estBudgetRows"></tbody>
+            <tfoot id="estBudgetFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title" style="font-size:17px;">红果 IAA 月度分账回款流水</h3>
+          <span class="panel-meta" id="estRevMeta">按首月爆发 → 次月长尾 → 阶梯激励 → 二轮分发拆解</span>
+        </div>
+        <div class="ledger-table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>结算账期</th>
+                <th>分账渠道</th>
+                <th class="num-right">推演金额(万)</th>
+                <th>回款状态</th>
+                <th>预计对账日 / 口径说明</th>
+              </tr>
+            </thead>
+            <tbody id="estRevenueRows"></tbody>
+            <tfoot id="estRevenueFoot"></tfoot>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h3 class="panel-title" style="font-size:17px;">工业化分日拍摄通告草案（4 节点）</h3>
+          <span class="panel-meta">严格按集数连续切分场次，导入后自动同步至片场通告调度板</span>
+        </div>
+        <div class="ledger-table-wrap">
+          <table class="ledger-table">
+            <thead>
+              <tr>
+                <th>日序</th>
+                <th>预计日期</th>
+                <th>场次范围</th>
+                <th>参考取景地</th>
+                <th>统筹 / 状态</th>
+              </tr>
+            </thead>
+            <tbody id="estScheduleRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+{# 默认策展榜单：红果官网真实热播榜 + AI 精品新锐榜 #}
+<div id="showcaseSection">
+  <section class="section-block">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">红果短剧真实热播直采榜</h2>
+        <p class="panel-meta" style="margin:4px 0 0;">以下剧目均为红果公开真实片单与官方竖版海报；点击任意一部即可生成全周期流水并一键导入台账。</p>
+      </div>
+    </div>
+    <div class="hg-result-grid" id="showcaseDramaGrid">
+      {% for item in showcase.dramas %}
+      <button type="button" class="hg-poster-card" data-hg-item='{{ item | tojson }}'>
+        <div class="hg-poster-media">
+          {% if item.cover_url %}
+            <img src="{{ item.cover_url }}" alt="{{ item.title }} 官方海报" loading="lazy" decoding="async" />
+          {% endif %}
+          <div class="slate-poster-scrim" aria-hidden="true"></div>
+          <div class="slate-poster-top">
+            <span class="poster-chip mono">{{ item.hongguo_heat }}W 热度</span>
+            {% if item.in_ledger %}
+              <span class="poster-chip is-origin">已在台账</span>
+            {% else %}
+              <span class="poster-chip mono">{{ item.episodes }}集</span>
+            {% endif %}
+          </div>
+          <div class="hg-poster-bottom">
+            <div class="hg-poster-genre">{{ item.genre }} · {{ item.channel }}</div>
+            <div class="hg-poster-title">{{ item.title }}</div>
+          </div>
+        </div>
+        <div class="hg-card-foot">
+          <span class="text-muted">{{ item.source_platform }}</span>
+          <span class="text-accent mono">推演 →</span>
+        </div>
+      </button>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if showcase.ai_dramas %}
+  <section class="section-block">
+    <div class="section-head">
+      <div>
+        <h2 class="section-title">红果 AI 精品与漫剧新锐通道</h2>
+        <p class="panel-meta" style="margin:4px 0 0;">含 AI 生成特征，进入精算台后将自动联动后期特效成本占比与 12 月 1 日新规 AI 四证明检查。</p>
+      </div>
+    </div>
+    <div class="hg-result-grid" id="showcaseAiGrid">
+      {% for item in showcase.ai_dramas %}
+      <button type="button" class="hg-poster-card" data-hg-item='{{ item | tojson }}'>
+        <div class="hg-poster-media">
+          {% if item.cover_url %}
+            <img src="{{ item.cover_url }}" alt="{{ item.title }} 官方海报" loading="lazy" decoding="async" />
+          {% endif %}
+          <div class="slate-poster-scrim" aria-hidden="true"></div>
+          <div class="slate-poster-top">
+            <span class="poster-chip is-origin">AI 精品</span>
+            <span class="poster-chip mono">{{ item.episodes }}集</span>
+          </div>
+          <div class="hg-poster-bottom">
+            <div class="hg-poster-genre">{{ item.genre }} · {{ item.hongguo_heat }}W 热度</div>
+            <div class="hg-poster-title">{{ item.title }}</div>
+          </div>
+        </div>
+        <div class="hg-card-foot">
+          <span class="text-muted">{{ item.source_platform }}</span>
+          <span class="text-accent mono">推演 →</span>
+        </div>
+      </button>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+
+{% if initial_search %}
+<script id="initialDiscoverData" type="application/json">{{ initial_search | tojson }}</script>
+{% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/discover.js') }}"></script>
+{% endblock %}

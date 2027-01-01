@@ -24,6 +24,7 @@ def app(tmp_path: Path):
     class IsolatedTestConfig(Config):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_file.as_posix()}"
+        COVER_STORAGE_DIR = tmp_path / "covers"
 
     flask_app = create_app(IsolatedTestConfig)
     yield flask_app

@@ -1,4 +1,4 @@
-"""核心业务服务层：负责 核心业务表的 CRUD、输入校验、检索筛选、外键保护与 CSV 导出。"""
+"""核心业务服务层：负责核心业务表的 CRUD、输入校验、检索筛选、外键保护与 CSV 导出。"""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from src.services.audit_service import describe_changes, record_change, record_e
 from src.models import (
     BUDGET_CATEGORY_CHOICES,
     CHANNEL_CHOICES,
+    COVER_SOURCE_CHOICES,
+    DATA_ORIGIN_CHOICES,
     GENRE_CHOICES,
     PALETTE_CHOICES,
     SCHEDULE_STATUS_CHOICES,
@@ -23,6 +25,7 @@ from src.models import (
     BudgetEntry,
     ComplianceAudit,
     compute_regulatory_tier,
+    review_required,
     submission_failures,
     Drama,
     ShootSchedule,
@@ -281,6 +284,21 @@ def _validate_drama_payload(data: dict, editing_id: int | None = None) -> dict:
         optional["min_episode_seconds"] = _parse_int(
             data["min_episode_seconds"], "单集最短时长（秒）", 15, 600, field="min_episode_seconds",
         )
+    if "cover_path" in data:
+        raw_cp = _text(data, "cover_path")
+        if len(raw_cp) > 255:
+            raise ServiceValidationError("封面路径长度不能超过 255 字符", field="cover_path")
+        optional["cover_path"] = raw_cp
+    if "cover_source" in data:
+        cs = _text(data, "cover_source", "svg_slate")
+        if cs not in COVER_SOURCE_CHOICES:
+            raise ServiceValidationError("封面模式无效", field="cover_source")
+        optional["cover_source"] = cs
+    if "data_origin" in data:
+        do = _text(data, "data_origin", "studio_ledger")
+        if do not in DATA_ORIGIN_CHOICES:
+            raise ServiceValidationError("档案来源标记无效", field="data_origin")
+        optional["data_origin"] = do
     return {
         "drama_code": drama_code,
         "title": title,
@@ -303,13 +321,57 @@ def _validate_drama_payload(data: dict, editing_id: int | None = None) -> dict:
     }
 
 
+def validate_stage_gate(drama: Drama, previous_stage: str | None = None, *, new_escalation=False) -> None:
+    """核验已合并的剧目和备案。原阶段不变时允许修补历史档案。"""
+    if drama.stage == previous_stage or drama.stage not in {"投流测试", "红果热播", "已收官"}:
+        return
+    # 同一次编辑可能刚刚触发提级，旧层级的审核结论不能用于放行。
+    blockers = drama.submission_blockers
+    if new_escalation and not review_required(drama.compliance, True):
+        blockers.append(f"越线提级至{drama.current_tier}，尚未复审通过")
+    if blockers:
+        message = (f"合规门禁拦截：《{drama.title}》尚未通过提审就绪核验，无法推进至「{drama.stage}」"
+                   f"——{'；'.join(blockers)}")
+        db.session.rollback()
+        raise ServiceValidationError(message, field="stage")
+
+
 def create_drama(data: dict) -> Drama:
     cleaned = _validate_drama_payload(data)
     drama = Drama(**cleaned)
     db.session.add(drama)
     db.session.flush()
+    validate_stage_gate(drama)
     record_change("drama", "create", "制片组",
                   f"立项《{drama.title}》，核定预算 {drama.budget_planned:.2f} 万元，{drama.planned_tier}", drama)
+    db.session.commit()
+    return drama
+
+
+def backfill_historical_drama(data: dict, drama_id: int | None = None) -> Drama:
+    """总制片独立补录。既有档案仅允许订正历史阶段，保留真实的提审状态。"""
+    from src.security import get_current_role_info
+
+    role = get_current_role_info()
+    if role["key"] != "producer":
+        raise ServiceValidationError("仅总制片可补录历史档案", status_code=403)
+    reason = _text(data, "backfill_reason")
+    if len("".join(reason.split())) < 6:
+        raise ServiceValidationError("请用至少 6 个非空白字符说明补录原因", "backfill_reason")
+    if drama_id is None:
+        drama = Drama(**_validate_drama_payload(data))
+        db.session.add(drama)
+        db.session.flush()
+        previous, action, label = "未建档", "create", "历史建档"
+    else:
+        drama = get_drama_or_404(drama_id)
+        stage = _text(data, "stage")
+        if stage not in STAGE_CHOICES or stage == drama.stage:
+            raise ServiceValidationError("请选择与原阶段不同的有效历史阶段", "stage")
+        previous, action, label = drama.stage, "status_change", "历史阶段订正"
+        drama.stage = stage
+    record_change("drama", action, role["label"],
+                  f"【历史补录】{label}《{drama.title}》阶段 {previous} → {drama.stage}，补录原因：{reason}", drama)
     db.session.commit()
     return drama
 
@@ -322,6 +384,7 @@ def update_drama(drama_id: int, data: dict, *, partial: bool = False) -> Drama:
             "min_episode_seconds", "has_ai_content", "release_date", "budget_planned",
             "is_special", "hongguo_heat", "favorites_count",
             "revenue_actual", "studio_id", "logline", "cover_palette",
+            "cover_path", "cover_source",
         )
         if not data or data.keys() - set(editable):
             raise ServiceValidationError("请提交可修改的剧目字段")
@@ -333,11 +396,14 @@ def update_drama(drama_id: int, data: dict, *, partial: bool = False) -> Drama:
     if "revenue_actual" not in data:
         cleaned.pop("revenue_actual")
     changes = describe_changes(drama, cleaned)
+    previous_stage = drama.stage
     old_tier, was_escalated = drama.current_tier, drama.is_tier_escalated
     for k, v in cleaned.items():
         setattr(drama, k, v)
+    new_escalation = drama.is_tier_escalated and (not was_escalated or old_tier != drama.current_tier)
+    validate_stage_gate(drama, previous_stage, new_escalation=new_escalation)
     record_change("drama", "update", "制片组", changes, drama)
-    if drama.is_tier_escalated and (not was_escalated or old_tier != drama.current_tier):
+    if new_escalation:
         record_escalation(drama, "制片组", drama.planned_tier, drama.current_tier, drama.actual_cost)
     drama.updated_at = _utc_now()
     db.session.commit()
@@ -352,6 +418,31 @@ def delete_drama(drama_id: int) -> str:
     db.session.delete(drama)
     db.session.commit()
     return title
+
+
+def transition_drama_stage(drama_id: int, target_stage: str, actor: str = "制片看板") -> Drama:
+    """制片流水线看板拖拽流转阶段，强制执行 12 月 1 日合规提审门禁。"""
+    stage = (target_stage or "").strip()
+    if stage not in STAGE_CHOICES:
+        raise ServiceValidationError("目标制片阶段无效", field="stage")
+
+    drama = get_drama_or_404(drama_id)
+    if drama.stage == stage:
+        return drama
+
+    prev = drama.stage
+    drama.stage = stage
+    validate_stage_gate(drama, prev)
+    drama.updated_at = _utc_now()
+    record_change(
+        "drama",
+        "update",
+        actor,
+        f"制片看板流转《{drama.title}》阶段：{prev} → {stage}",
+        drama,
+    )
+    db.session.commit()
+    return drama
 
 
 # ---------------------------------------------------------------------------
@@ -610,17 +701,19 @@ def export_dramas_csv(dramas: list[Drama]) -> str:
     headers = (
         "剧目编号", "短剧名称", "题材赛道", "频向", "总集数", "制片阶段", "承制厂牌", "开机日期",
         "红果上线日期", "核定预算(万)", "实际支出(万)", "超支率(%)", "红果峰值热度(万)", "追剧收藏(万)",
-        "累计分账(万)", "净ROI(倍)", "单集最短时长(秒)", "AI内容", "当前监管层级", "越线提级",
+        "累计分账(万)", "分账收入倍数(x)", "单集最短时长(秒)", "AI内容", "当前监管层级", "越线提级",
         "提审就绪", "审核状态", "已到账(万)", "对账中(万)", "回款率(%)",
+        "净投资回报率 ROI(%)", "成本基数(万)", "按预算估算",
     )
     return csv_text(headers, (
         (
             d.drama_code, d.title, d.genre, d.channel, d.episodes, d.stage, d.studio.name if d.studio else "",
             d.start_date, d.release_date, f"{d.budget_planned:.2f}", f"{d.actual_cost:.2f}", d.overrun_rate,
-            d.hongguo_heat, d.favorites_count, f"{d.revenue_actual:.2f}", f"{d.net_roi:.2f}",
+            d.hongguo_heat, d.favorites_count, f"{d.revenue_actual:.2f}", f"{d.revenue_multiple:.2f}",
             d.min_episode_seconds, yes_no(d.has_ai_content), d.current_tier, yes_no(d.is_tier_escalated),
             yes_no(d.submission_ready), d.compliance.audit_status if d.compliance else "待自检",
             f"{d.revenue_received:.2f}", f"{d.revenue_reconciling:.2f}", f"{d.revenue_collection_rate:.2f}",
+            d.true_roi_pct if d.true_roi_pct is not None else "—", d.cost_basis, yes_no(d.is_estimated_cost),
         )
         for d in dramas
     ))

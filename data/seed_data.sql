@@ -470,5 +470,11 @@ INSERT INTO audit_logs (drama_id, drama_code, drama_title, entity_type, action, 
 SELECT d.id, d.drama_code, d.title, h.entity, h.event, h.actor, h.detail, h.stamp
 FROM history h JOIN dramas d ON d.id = h.did ORDER BY h.stamp;
 
+-- 为 28 部初始剧目绑定本地 9:16 电影质感竖版实景海报
+UPDATE dramas
+SET cover_path = 'seed/' || lower(drama_code) || '.jpg',
+    cover_source = 'real_poster'
+WHERE id BETWEEN 1 AND 28;
+
 RELEASE SAVEPOINT seed_data;
 -- 数据统计：studios=10, dramas=28, shoot_schedules=102, budget_entries=156, compliance_audits=28, revenue_entries=66, audit_logs=28

@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+
+{% block title %}OpenAPI 3.0 离线接口试验台 · 帧序 FrameLedger{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">OpenAPI 3.0 离线接口试验台</h1>
+    <p class="page-desc">
+      全站 <strong class="mono">{{ spec.total_paths }}</strong> 条 REST API 路径共 {{ spec.total_operations }} 个操作，支持离线 GET 试调与契约导出。
+    </p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_openapi_spec') }}" target="_blank" rel="noopener">查看 openapi.json</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_workbook_xlsx') }}" download>导出 5 表 Excel</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_export_audit_pack_zip') }}" download>结项审计包 (.zip)</a>
+  </div>
+</div>
+
+<div class="filter-bar" style="margin-bottom:20px;">
+  <input class="input filter-search" id="apiDocSearch" type="search" placeholder="过滤接口路径、方法或中文摘要…" aria-label="过滤 API 接口" />
+  <span class="mono text-muted" style="margin-left:auto;font-size:12px;">OPENAPI {{ spec.openapi }} · VERSION {{ spec.info.version }}</span>
+</div>
+
+<div class="api-docs-list" id="apiDocsList">
+  {% for ep in spec.endpoints %}
+  <article class="panel api-doc-card" data-api-search="{{ (ep.path ~ ' ' ~ ep.summary ~ ' ' ~ ep.group_title ~ ' ' ~ (ep.methods|join(' ')))|lower }}">
+    <div class="api-doc-head">
+      <div class="api-doc-meta">
+        {% for m in ep.methods %}
+          <span class="api-method-badge is-{{ m|lower }} mono">{{ m }}</span>
+        {% endfor %}
+        <code class="api-path mono">{{ ep.path }}</code>
+        <span class="badge badge-neutral">{{ ep.group_title }}</span>
+      </div>
+      <div class="api-doc-actions">
+        {% if ep.tryable %}
+          <button type="button" class="btn btn-secondary btn-sm" data-try-api="{{ ep.path }}">试调 GET</button>
+        {% endif %}
+      </div>
+    </div>
+    <p class="api-doc-summary">{{ ep.summary }}</p>
+    <pre class="api-try-output mono" hidden></pre>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script>
+(function () {
+  const input = document.getElementById("apiDocSearch");
+  const cards = Array.from(document.querySelectorAll(".api-doc-card"));
+  if (input) {
+    input.addEventListener("input", () => {
+      const kw = input.value.trim().toLowerCase();
+      cards.forEach((c) => {
+        c.hidden = kw ? !c.dataset.apiSearch.includes(kw) : false;
+      });
+    });
+  }
+  document.querySelectorAll("[data-try-api]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const card = btn.closest(".api-doc-card");
+      const out = card.querySelector(".api-try-output");
+      const path = btn.dataset.tryApi;
+      btn.disabled = true;
+      btn.textContent = "请求中…";
+      out.hidden = false;
+      out.textContent = "GET " + path + " ...";
+      try {
+        const t0 = performance.now();
+        const resp = await fetch(path);
+        const ms = Math.round(performance.now() - t0);
+        const text = await resp.text();
+        let pretty = text;
+        try {
+          pretty = JSON.stringify(JSON.parse(text), null, 2);
+        } catch (_e) {}
+        if (pretty.length > 2600) pretty = pretty.slice(0, 2600) + "\n… (已截断，完整内容请直接访问接口)";
+        out.textContent = `HTTP ${resp.status} · ${ms}ms\n${pretty}`;
+      } catch (err) {
+        out.textContent = "请求失败：" + (err.message || err);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "试调 GET";
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

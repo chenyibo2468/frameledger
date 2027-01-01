@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/audit.html" import stage_badge %}
 {% from "partials/cover_svg.html" import render_slate_cover %}
 
 {% block title %}片场总览 · 帧序 FrameLedger{% endblock %}
@@ -19,7 +20,7 @@
       {{ k.shooting_count }} 部正在拍摄，{{ k.over_budget_count }} 部实支超过预算。查看今日排期，或从片单核对每部剧的成本、提审进度与回款。
     </p>
     <div class="hero-actions">
-      <a class="btn btn-primary" href="{{ url_for('pages.schedules_board') }}">查看拍摄通告</a>
+      <a class="btn btn-primary" href="{{ url_for('pages.discover_hongguo') }}">红果全网搜剧精算</a>
       <a class="btn btn-secondary" href="{{ url_for('pages.analytics_dashboard') }}">进入七图数据洞察</a>
       <a class="btn btn-ghost" href="{{ url_for('pages.dramas_list') }}">检索全部 {{ k.total_dramas }} 部片单</a>
     </div>
@@ -41,8 +42,9 @@
         <div class="kpi-sub">上线均值 {{ "{:,}".format(k.avg_heat) }} 万</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-label">综合净 ROI</div>
-        <div class="kpi-value">{{ "%.2f"|format(k.avg_roi) }}x</div>
+        <div class="kpi-label">全盘分账收入倍数</div>
+        <div class="kpi-value">{{ "%.2f"|format(k.portfolio_revenue_multiple) }}x</div>
+        <div class="kpi-sub">按总实支计算，净投资回报率 ROI {{ k.portfolio_true_roi_pct|roi_pct }}</div>
         <div class="kpi-sub" title="累计分账 {{ '%.2f'|format(k.total_revenue) }} 万元">累计分账 {{ "{:,.2f}".format(k.total_revenue) }} 万元</div>
       </div>
     </div>
@@ -67,8 +69,8 @@
             <span class="mini-metric-val text-positive">{{ "%.1f"|format(feat.revenue_actual) }}万</span>
           </div>
           <div>
-            <span class="mini-metric-label">净 ROI</span>
-            <span class="mini-metric-val text-accent">{{ "%.2f"|format(feat.net_roi) }}x</span>
+            <span class="mini-metric-label">分账收入倍数</span>
+            <span class="mini-metric-val text-accent">{{ "%.2f"|format(feat.revenue_multiple) }}x</span>
           </div>
         </div>
       </div>
@@ -81,11 +83,12 @@
   <strong>制片待办速览</strong>
   <a href="{{ url_for('pages.compliance', blocked=1, _anchor='auditLedger') }}">提审阻断 <b>{{ k.blocked_count }}</b> 部</a>
   <a href="{{ url_for('pages.compliance', warning=1, _anchor='auditLedger') }}">越线提级 <b>{{ k.escalated_count }}</b> 部</a>
+  <a href="{{ url_for('pages.analytics_dashboard') }}#diagnosticsPanel">完工 EFC 预警 <b>{{ k.efc_alert_count }}</b> 部</a>
   <a href="{{ url_for('pages.revenues', status='对账中') }}">待核回款 <b>{{ '%.2f'|format(k.reconciling_amount) }}</b> 万</a>
   <a href="{{ url_for('pages.schedules_board', status='延期') }}">延期通告 <b>{{ k.delayed_schedule_count }}</b> 条</a>
 </nav>
 
-{# 跟手读数柱状微条：悬停任意条柱即刻在顶部读出该剧热度与 ROI，点击直达详情 #}
+{# 跟手读数柱状微条：悬停任意条柱即刻在顶部读出该剧热度与分账收入倍数，点击直达详情 #}
 {% if summary.scrub_series %}
 {% set max_heat = (summary.scrub_series | map(attribute='heat') | max) or 1 %}
 {% set min_heat = (summary.scrub_series | map(attribute='heat') | min) or 0 %}
@@ -109,8 +112,8 @@
           <span class="mini-metric-val" style="font-size:20px;" id="scrubRev">{{ summary.scrub_series[0].revenue }} 万</span>
         </div>
         <div>
-          <span class="mini-metric-label">净 ROI</span>
-          <span class="mini-metric-val text-positive" style="font-size:20px;" id="scrubRoi">{{ summary.scrub_series[0].roi }}x</span>
+          <span class="mini-metric-label">分账收入倍数</span>
+          <span class="mini-metric-val text-positive" style="font-size:20px;" id="scrubRoi">{{ summary.scrub_series[0].revenue_multiple }}x</span>
         </div>
       </div>
     </div>
@@ -125,7 +128,7 @@
          data-title="{{ item.title }}"
          data-genre="{{ item.genre }}"
          data-heat="{{ item.heat }}"
-         data-roi="{{ item.roi }}"
+         data-roi="{{ item.revenue_multiple }}"
          data-budget="{{ item.budget }}"
          data-actual="{{ item.actual }}"
          data-revenue="{{ item.revenue }}">
@@ -151,9 +154,7 @@
       <div class="drama-card-body">
         <div class="drama-card-top">
           <span class="drama-code">{{ d.drama_code }}</span>
-          <span class="badge {% if d.stage == '红果热播' %}badge-accent{% elif d.stage == '开机拍摄' %}badge-warning{% elif d.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
-            <span class="badge-dot"></span>{{ d.stage }}
-          </span>
+          {{ stage_badge(d.stage) }}
         </div>
         <h3 class="drama-card-title" title="{{ d.title }}">{{ d.title }}</h3>
         <div class="drama-card-sub">{{ d.genre }} · {{ d.channel }} · {{ d.studio.name if d.studio else "" }}</div>
@@ -167,8 +168,8 @@
             <span class="mini-metric-val">{{ d.hongguo_heat ~ 'W' if d.hongguo_heat else '待上线' }}</span>
           </div>
           <div>
-            <span class="mini-metric-label">净 ROI</span>
-            <span class="mini-metric-val {% if d.net_roi >= 2.5 %}text-positive{% endif %}">{{ "%.2f"|format(d.net_roi) ~ 'x' if d.net_roi else '--' }}</span>
+            <span class="mini-metric-label">分账收入倍数</span>
+            <span class="mini-metric-val {% if d.revenue_multiple >= 2.5 %}text-positive{% endif %}">{{ "%.2f"|format(d.revenue_multiple) ~ 'x' }}</span>
           </div>
         </div>
       </div>

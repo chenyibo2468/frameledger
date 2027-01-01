@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% from "partials/cover_svg.html" import render_slate_cover %}
+{% from "partials/audit.html" import stage_badge, readiness %}
+
+{% block title %}多剧横向竞品对比台 · 帧序 FrameLedger{% endblock %}
+
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">多剧横向竞品对标台</h1>
+    <p class="page-desc">任选 2 至 3 部剧目（可将自有在制剧与红果直采爆款同屏对标），拆解六大费用结构、五维能力画像与单集产投效率。</p>
+  </div>
+  <div class="action-row">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.discover_hongguo') }}">红果全网搜新剧对标</a>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">返回短剧片单库</a>
+  </div>
+</div>
+
+<form class="panel compare-selector" method="get" action="{{ url_for('pages.compare_dramas') }}" id="comparePickerForm">
+  <div class="compare-picker-grid">
+    {% for slot in range(3) %}
+    <label class="form-field">
+      <span class="form-label">对标席位 {{ slot + 1 }}{% if slot == 2 %}（选填）{% else %} *{% endif %}</span>
+      <select class="select" name="slot_{{ slot }}" data-compare-slot>
+        {% if slot == 2 %}<option value="">不选第三部（双剧对比）</option>{% endif %}
+        {% for d in all_dramas %}
+          <option value="{{ d.id }}"
+                  {% if selected_ids|length > slot and selected_ids[slot] == d.id %}selected{% endif %}>
+            {{ d.drama_code }} · {{ d.title }}{% if d.is_hongguo_import %} [红果直采]{% endif %}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+    {% endfor %}
+    <div class="compare-picker-action">
+      <input type="hidden" name="ids" id="compareIdsHidden" value="{{ selected_ids|join(',') }}" />
+      <button class="btn btn-primary" type="submit">生成横向对比</button>
+    </div>
+  </div>
+</form>
+
+{% if comparison %}
+  {# 1. 顶部并排真实海报与核心档案卡 #}
+  <section class="compare-cards-grid cols-{{ comparison['items']|length }}">
+    {% for d in comparison['items'] %}
+    <article class="panel compare-drama-card">
+      <div class="compare-card-head">
+        <a class="compare-thumb" href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">
+          {{ render_slate_cover(d, compact=True) }}
+        </a>
+        <div class="compare-head-info">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="mono text-muted" style="font-size:11.5px;">{{ d.drama_code }}</span>
+            {{ stage_badge(d.stage) }}
+            {% if d.data_origin == 'hongguo_import' %}<span class="badge badge-warning">红果直采</span>{% endif %}
+          </div>
+          <h2 class="serif" style="margin:6px 0 4px;font-size:19px;">
+            <a href="{{ url_for('pages.drama_detail', drama_id=d.id) }}">{{ d.title }}</a>
+          </h2>
+          <div class="text-muted" style="font-size:12.5px;">{{ d.genre }} · {{ d.channel }} · {{ d.episodes }} 集 · {{ d.studio_name }}</div>
+          <div style="margin-top:8px;font-size:12.5px;">{{ d.current_tier }} {{ readiness(d) }}</div>
+        </div>
+      </div>
+      <div class="compare-mini-kpis">
+        <div><span>实支 / 预算</span><strong class="mono {% if d.is_over_budget %}text-accent{% endif %}">{{ '%.1f'|format(d.actual_cost) }}/{{ '%.1f'|format(d.budget_planned) }}万</strong></div>
+        <div><span>累计分账</span><strong class="mono text-positive">{{ '%.1f'|format(d.revenue_actual) }}万</strong></div>
+        <div><span>分账收入倍数</span><strong class="mono {% if d.revenue_multiple >= 2.5 %}text-positive{% endif %}">{{ '%.2fx'|format(d.revenue_multiple) }}</strong></div>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+
+  {# 2. Python 量化差距归因洞察 #}
+  {% if comparison.insights %}
+  <section class="panel compare-insights">
+    <div class="panel-header" style="margin-bottom:10px;">
+      <h2 class="panel-title" style="font-size:17px;">Python 量化差距归因与立项启示</h2>
+      <span class="panel-meta">基于当前对比组实盘与推演数据自动生成</span>
+    </div>
+    <ol class="diag-headline-list">
+      {% for line in comparison.insights %}
+        <li>{{ line }}</li>
+      {% endfor %}
+    </ol>
+  </section>
+  {% endif %}
+
+  {# 3. 双图 ECharts 并排对比：六科目制作成本 + 五维能力雷达 #}
+  <section class="charts-grid" style="margin-bottom:24px;">
+    <article class="chart-card span-7">
+      <div class="panel-header">
+        <h2 class="panel-title">六大制作费用科目横向对比（万元）</h2>
+        <span class="panel-meta">直观对比各剧在片酬、置景与投流上的资源倾斜</span>
+      </div>
+      <div id="compareCostChart" class="chart-box"></div>
+    </article>
+    <article class="chart-card span-5">
+      <div class="panel-header">
+        <h2 class="panel-title">五维综合能力雷达叠图</h2>
+        <span class="panel-meta">热度、分账收入倍数、控费、通告准点与追剧转化</span>
+      </div>
+      <div id="compareRadarChart" class="chart-box"></div>
+    </article>
+  </section>
+
+  {# 4. 逐指标精确对照矩阵 #}
+  <section class="panel">
+    <div class="panel-header">
+      <h2 class="panel-title" style="font-size:17px;">全维度核心指标对照矩阵</h2>
+      <span class="panel-meta">单集成本越低越优，其余收益/效率指标越高越优</span>
+    </div>
+    <div class="ledger-table-wrap">
+      <table class="ledger-table">
+        <thead>
+          <tr>
+            <th>对标维度</th>
+            {% for d in comparison['items'] %}
+              <th class="num-right">{{ d.title }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% set rows = [
+            ('核定总预算（万元）', 'budget_planned', '%.2f', 'none'),
+            ('累计实际支出（万元）', 'actual_cost', '%.2f', 'none'),
+            ('预算偏差率（%）', 'overrun_rate', '%+.1f%%', 'min'),
+            ('红果峰值热度（万）', 'hongguo_heat', '%dW', 'max'),
+            ('追剧收藏数（万）', 'favorites_count', '%dW', 'max'),
+            ('累计分账收入（万元）', 'revenue_actual', '%.2f', 'max'),
+            ('净收益（万元）', 'net_profit', '%+.2f', 'max'),
+            ('分账收入倍数', 'revenue_multiple', '%.2fx', 'max'),
+            ('净投资回报率 ROI（%）', 'true_roi_pct', '%.1f%%', 'none'),
+            ('单集制作成本（万元/集）', 'cost_per_episode', '%.2f', 'min'),
+            ('单集分账产值（万元/集）', 'revenue_per_episode', '%.2f', 'max'),
+            ('每百万热度分账转化（万元）', 'rev_per_100w_heat', '%.2f', 'max'),
+            ('单集最短时长（秒）', 'min_episode_seconds', '%ds', 'max'),
+            ('通告准点率（%）', 'ontime_rate', '%.1f%%', 'max'),
+          ] %}
+          {% for label, field, fmt, mode in rows %}
+            {% set vals = comparison['items'] | map(attribute=field) | list %}
+            {% set best_val = (vals | max) if mode == 'max' else ((vals | min) if mode == 'min' else none) %}
+            <tr>
+              <td><strong>{{ label }}</strong></td>
+              {% for d in comparison['items'] %}
+                {% set v = d[field] %}
+                <td class="num-right mono {% if best_val is not none and v == best_val and (v != 0 or mode == 'min') %}text-positive compare-best{% endif %}">
+                  {{ fmt|format(v) if v is not none else '—' }}
+                </td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <script id="compareChartPayload" type="application/json">{{ comparison | tojson }}</script>
+{% endif %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/compare.js') }}"></script>
+{% endblock %}

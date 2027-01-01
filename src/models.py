@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, date, timezone
+from math import fsum
 from sqlalchemy import event
 from sqlalchemy.orm import Session, column_property, query_expression
 from sqlalchemy.ext.compiler import compiles
@@ -39,6 +40,8 @@ BUDGET_CATEGORY_CHOICES = (
     "宣发投流素材",
 )
 PALETTE_CHOICES = ("cinnabar", "ink", "amber", "jade", "ochre", "slate")
+COVER_SOURCE_CHOICES = ("svg_slate", "real_poster", "uploaded")
+DATA_ORIGIN_CHOICES = ("studio_ledger", "hongguo_import")
 REGULATORY_TIERS = ("三类-平台自审", "二类-省局审核", "一类-重点提级")
 AUDIT_STATUSES = ("待自检", "平台初审", "省局复审", "审定通过", "需整改")
 AUDIT_ENTITIES = ("drama", "studio", "schedule", "budget", "compliance", "revenue")
@@ -82,6 +85,36 @@ def compute_regulatory_tier(amount_wan: float, is_special: bool = False) -> str:
     return REGULATORY_TIERS[1] if amount_wan >= 100 else REGULATORY_TIERS[0]
 
 
+def revenue_multiple(revenue: float, cost: float) -> float:
+    return round(revenue / cost, 2) if cost > 0 and revenue > 0 else 0.0
+
+
+def true_roi_pct(revenue: float, cost: float) -> float | None:
+    """无成本基数时百分比未定义。有实支、无分账时亏损 100%。"""
+    return round((revenue - cost) / cost * 100.0, 1) if cost > 0 else None
+
+
+def format_roi_pct(value: float | None) -> str:
+    return "—" if value is None else f"{value:.1f}%"
+
+
+def aggregate_returns(dramas: list[Drama]) -> dict:
+    """已变现单剧指标等权平均。全盘分母涵盖所有实支，不计预算估值。"""
+    monetized = [d for d in dramas if d.revenue_actual > 0 and d.cost_basis > 0]
+    count = len(monetized)
+    avg = round(fsum(d.revenue_multiple for d in monetized) / count, 2) if count else 0.0
+    avg_pct = round(fsum(d.true_roi_pct for d in monetized) / count, 1) if count else None
+    revenue = round(fsum(d.revenue_actual for d in dramas), 2)
+    actual = round(fsum(d.actual_cost for d in dramas), 2)
+    multiple = revenue_multiple(revenue, actual)
+    return {
+        "monetized_count": count,
+        "avg_revenue_multiple": avg, "avg_roi": avg, "avg_true_roi_pct": avg_pct,
+        "portfolio_revenue_multiple": multiple, "portfolio_roi": multiple,
+        "portfolio_true_roi_pct": true_roi_pct(revenue, actual),
+    }
+
+
 class Studio(db.Model):
     """承制厂牌与主创团队表。"""
 
@@ -116,11 +149,17 @@ class Studio(db.Model):
         return round(sum(d.revenue_actual for d in self.dramas), 2)
 
     @property
+    def avg_revenue_multiple(self) -> float:
+        return aggregate_returns(self.dramas)["avg_revenue_multiple"]
+
+    @property
+    def avg_true_roi_pct(self) -> float | None:
+        return aggregate_returns(self.dramas)["avg_true_roi_pct"]
+
+    @property
     def avg_roi(self) -> float:
-        released = [d for d in self.dramas if d.revenue_actual > 0]
-        if not released:
-            return 0.0
-        return round(sum(d.net_roi for d in released) / len(released), 2)
+        """兼容旧版已变现样本平均分账收入倍数。"""
+        return self.avg_revenue_multiple
 
     def to_dict(self) -> dict:
         return {
@@ -135,7 +174,7 @@ class Studio(db.Model):
             "drama_count": self.drama_count,
             "total_planned_budget": self.total_planned_budget,
             "total_revenue": self.total_revenue,
-            "avg_roi": self.avg_roi,
+            **aggregate_returns(self.dramas),
         }
 
 
@@ -153,6 +192,8 @@ class Drama(db.Model):
         db.CheckConstraint("hongguo_heat >= 0"),
         db.CheckConstraint("favorites_count >= 0"),
         db.CheckConstraint("revenue_actual >= 0"),
+        db.CheckConstraint(db.column("cover_source").in_(COVER_SOURCE_CHOICES)),
+        db.CheckConstraint(db.column("data_origin").in_(DATA_ORIGIN_CHOICES)),
         db.Index("idx_dramas_studio_id", "studio_id"),
         db.Index("idx_dramas_genre_stage", "genre", "stage"),
         db.Index("idx_dramas_release_date", "release_date"),
@@ -183,6 +224,9 @@ class Drama(db.Model):
     )
     logline = db.Column(db.Text, nullable=False, default="", server_default="")
     cover_palette = db.Column(db.String(30), nullable=False, default="cinnabar", server_default="cinnabar")
+    cover_path = db.Column(db.String(255), nullable=False, default="", server_default="")
+    cover_source = db.Column(db.String(20), nullable=False, default="svg_slate", server_default="svg_slate")
+    data_origin = db.Column(db.String(20), nullable=False, default="studio_ledger", server_default="studio_ledger")
     created_at = db.Column(db.DateTime, nullable=False, default=_utc_now, server_default=db.func.current_timestamp())
     updated_at = db.Column(
         db.DateTime,
@@ -348,12 +392,20 @@ class Drama(db.Model):
         return self.budget_planned if self.is_estimated_cost else self.actual_cost
 
     @property
+    def revenue_multiple(self) -> float:
+        return revenue_multiple(self.revenue_actual, self.cost_basis)
+
+    @property
+    def true_roi_pct(self) -> float | None:
+        return true_roi_pct(self.revenue_actual, self.cost_basis)
+
+    @property
     def net_roi(self) -> float:
-        """净投资回报倍数（分账收入 / 实际投入；无流水时按核定预算估算）。"""
-        basis = self.cost_basis
-        if basis <= 0 or self.revenue_actual <= 0:
-            return 0.0
-        return round(self.revenue_actual / basis, 2)
+        """兼容字段，表示分账收入倍数（x）。"""
+        return self.revenue_multiple
+
+    def return_metrics(self) -> dict:
+        return {"revenue_multiple": self.revenue_multiple, "true_roi_pct": self.true_roi_pct}
 
     @property
     def net_profit(self) -> float:
@@ -371,6 +423,20 @@ class Drama(db.Model):
     @property
     def schedule_delayed(self) -> int:
         return sum(1 for s in self.schedules if s.status == "延期")
+
+    @property
+    def has_poster_image(self) -> bool:
+        return bool(self.cover_path and self.cover_source in ("real_poster", "uploaded"))
+
+    @property
+    def cover_url(self) -> str:
+        if not self.has_poster_image:
+            return ""
+        return f"/media/covers/{self.cover_path.lstrip('/')}"
+
+    @property
+    def is_hongguo_import(self) -> bool:
+        return self.data_origin == "hongguo_import"
 
     @property
     def schedule_progress(self) -> float:
@@ -399,10 +465,15 @@ class Drama(db.Model):
             "hongguo_heat": self.hongguo_heat,
             "favorites_count": self.favorites_count,
             **self.revenue_metrics(),
+            **self.return_metrics(),
             "studio_id": self.studio_id,
             "studio_name": self.studio.name if self.studio else "",
             "logline": self.logline,
             "cover_palette": self.cover_palette,
+            "cover_path": self.cover_path,
+            "cover_source": self.cover_source,
+            "cover_url": self.cover_url,
+            "data_origin": self.data_origin,
             "schedule_total": self.schedule_total,
             "schedule_completed": self.schedule_completed,
             "schedule_delayed": self.schedule_delayed,

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/audit.html" import stage_badge, history_badge, backfill_reason %}
 {% from "partials/cover_svg.html" import render_slate_cover %}
 {% from "partials/audit.html" import status_badge, checks_view, readiness %}
 {% import "partials/revenue.html" as revenue with context %}
@@ -13,6 +14,7 @@
 <div class="detail-actions">
   <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.dramas_list') }}">返回短剧片单库</a>
   <div class="action-row">
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compare_dramas', ids=drama.id ~ ',' ~ (1 if drama.id != 1 else 2)) }}">横向竞品对比</a>
     <button class="btn btn-secondary btn-sm" type="button" onclick="window.print()">打印 / 导出 A4 决算单</button>
     <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.drama_edit', drama_id=drama.id) }}">编辑剧目档案</a>
     <form method="post" action="{{ url_for('pages.drama_delete_post', drama_id=drama.id) }}"
@@ -32,16 +34,22 @@
   <div class="detail-info">
     <div class="detail-meta">
       <span class="mono text-muted">{{ drama.drama_code }}</span>
-      <span class="badge {% if drama.stage == '红果热播' %}badge-accent{% elif drama.stage == '开机拍摄' %}badge-warning{% elif drama.stage == '已收官' %}badge-positive{% else %}badge-neutral{% endif %}">
-        <span class="badge-dot"></span>{{ drama.stage }}
-      </span>
+      {{ stage_badge(drama.stage) }}
       <span class="badge badge-neutral">{{ drama.genre }} · {{ drama.channel }} · {{ drama.episodes }} 集</span>
+      {% if drama.is_hongguo_import %}
+        <span class="badge badge-warning">红果直采 · 模型精算初稿</span>
+      {% endif %}
     </div>
 
     <h1 class="page-title" style="margin-bottom:10px;">{{ drama.title }}</h1>
     <p class="page-desc" style="margin-top:0;margin-bottom:20px;">
       {{ drama.logline or "暂未录入剧情看点简介。" }}
     </p>
+    {% if drama.is_hongguo_import %}
+    <div class="origin-notice">
+      <strong>公开档案与精算口径提示：</strong>剧名、海报、集数与简介取自红果公开检索；成本与分账回款流水由 Python 行业口径模型按同题材基准动态推演生成，可在下方随时核销或替换为实盘凭证。
+    </div>
+    {% endif %}
 
     <ol class="stage-track" aria-label="生命周期阶段">
       {% set current = stages.index(drama.stage) %}
@@ -70,8 +78,9 @@
         <div class="kpi-sub">追剧收藏 {{ drama.favorites_count }} 万</div>
       </div>
       <div class="kpi-cell">
-        <div class="kpi-label">累计分账 / 净 ROI{% if drama.is_estimated_cost %}（按预算估算）{% endif %}</div>
-        <div class="kpi-value text-positive">{{ "%.2fx"|format(drama.net_roi) if drama.net_roi else '--' }}</div>
+        <div class="kpi-label">分账收入倍数{% if drama.is_estimated_cost %}（按预算估算）{% endif %}</div>
+        <div class="kpi-value text-positive">{{ "%.2fx"|format(drama.revenue_multiple) }}</div>
+        <div class="kpi-sub">净投资回报率 ROI {{ drama.true_roi_pct|roi_pct }}</div>
         <div class="kpi-sub">分账 {{ "%.2f"|format(drama.revenue_actual) }} 万 · {{ "预估净利" if drama.is_estimated_cost else "净利" }} {{ "%+.2f"|format(drama.net_profit) }} 万</div>
         <a class="kpi-sub text-positive" href="#revenue-panel">查看分账回款流水 ↓</a>
       </div>
@@ -83,10 +92,28 @@
       </div>
     </div>
 
-    <section class="panel audit-card">
+    {# EFC 完工总成本预测与越级前置预警条 #}
+    <div class="efc-banner {% if efc.will_escalate_future %}is-danger{% elif efc.risk_level == '超支预警' %}is-warn{% endif %}">
+      <div class="efc-banner-head">
+        <span class="badge {% if efc.will_escalate_future %}badge-accent{% elif efc.risk_level == '超支预警' %}badge-warning{% else %}badge-positive{% endif %}">EFC · {{ efc.risk_level }}</span>
+        <strong class="mono">预测完工 EFC {{ "%.2f"|format(efc.efc) }} 万</strong>
+        <span class="mono text-muted">进度 {{ "%.0f"|format(efc.progress_pct) }}% · CPI {{ "%.2f"|format(efc.cpi) }} · 预计分级 {{ efc.projected_tier }}</span>
+      </div>
+      <div class="efc-banner-desc">{{ efc.summary }}</div>
+    </div>
+
+    <section class="panel audit-card" id="compliance">
       <div class="panel-header">
         <h2 class="panel-title">合规备案 {{ status_badge(audit.audit_status) }}</h2>
         <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.compliance', q=drama.drama_code) }}">前往合规审核 →</a>
+      </div>
+      {% set role = current_role_info() %}
+      <div data-role-section="history-action">
+      {% if role.key == 'producer' %}
+      <button type="button" class="btn btn-ghost btn-sm" id="openBackfill" aria-haspopup="dialog">历史补录阶段订正</button>
+      {% else %}
+      <p class="text-accent">历史补录阶段订正仅总制片可执行。当前角色为{{ role.label }}。</p>
+      {% endif %}
       </div>
       <div class="audit-meta">
         <span class="mono">{{ audit.filing_code }}</span><span>责任人 {{ audit.reviewer }}</span>
@@ -188,8 +215,9 @@
                 </select>
               </form>
             </td>
-            <td>
-              <form method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+            <td style="white-space:nowrap;">
+              <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.schedule_call_sheet', schedule_id=s.id) }}" title="打印每日片场通告单">单</a>
+              <form style="display:inline;" method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#schedules-panel" />
                 <button class="btn btn-ghost btn-sm text-accent" type="submit" title="删除通告">删</button>
@@ -220,14 +248,13 @@
         {% endfor %}
       </select>
       <input class="input mono" type="number" step="0.01" min="0" name="planned_amount" placeholder="科目预算(万)" value="0" />
-      <input class="input mono" type="number" step="0.01" min="0.01" name="actual_amount" placeholder="实支金额(万)" required />
+      <input class="input mono" type="number" step="0.01" min="0.01" name="actual_amount" max="5000" aria-describedby="costPreview" placeholder="实支金额(万)" required />
       <input class="input mono" type="date" name="spent_date" value="{{ today_str }}" required />
       <input class="input" type="text" name="handler" placeholder="经办人" required />
-      <input class="input" type="text" name="voucher_note" placeholder="凭证号或备注（选填）" maxlength="300" />
-      <div class="cost-preview" id="costPreview" role="status"
-           data-actual="{{ '%.2f'|format(drama.actual_cost) }}"
-           data-budget="{{ '%.2f'|format(drama.budget_planned) }}"
-           data-special="{{ '1' if drama.is_special else '0' }}"></div>
+      <input class="input" name="voucher_note" maxlength="300" aria-label="凭证号或备注" placeholder="凭证号或备注（选填）">
+      <div id="costPreview" class="cost-preview" role="status" aria-atomic="true"
+           data-actual="{{ drama.actual_cost }}" data-budget="{{ drama.budget_planned }}"
+           data-special="{{ drama.is_special|int }}"></div>
       <button class="btn btn-primary btn-sm" type="submit">入账成本</button>
     </form>
 
@@ -248,7 +275,7 @@
           <tr>
             <td>
               <div style="font-weight:600;">{{ b.category }}</div>
-              <div class="text-muted" style="font-size:12px;">{{ b.voucher_note or "常规制作核算单" }}</div>
+              <div class="text-muted revenue-voucher" style="font-size:12px;">{{ b.voucher_note or "常规制作核算单" }}</div>
             </td>
             <td class="num-right">{{ "%.2f"|format(b.planned_amount) }}</td>
             <td class="num-right {% if b.actual_amount > b.planned_amount and b.planned_amount > 0 %}text-accent{% endif %}">
@@ -258,8 +285,18 @@
               <div class="mono" style="font-size:12px;">{{ b.spent_date }}</div>
               <div class="text-muted" style="font-size:12px;">{{ b.handler }}</div>
             </td>
-            <td>
-              <form method="post" onsubmit="return confirm('确认撤销这笔成本流水？实支和监管层级将重新核算。')" action="{{ url_for('pages.budget_delete_post', entry_id=b.id) }}">
+            <td style="white-space:nowrap;">
+              {% if '[模型推演·待核销]' in (b.voucher_note or '') %}
+              <button class="btn btn-secondary btn-sm" type="button"
+                      data-reconcile-budget
+                      data-id="{{ b.id }}"
+                      data-category="{{ b.category }}"
+                      data-actual="{{ '%.2f'|format(b.actual_amount) }}"
+                      data-date="{{ b.spent_date }}"
+                      data-handler="{{ b.handler }}"
+                      data-note="{{ b.voucher_note }}">核销</button>
+              {% endif %}
+              <form style="display:inline;" method="post" onsubmit="return confirm('确认撤销这笔成本流水？实支和监管层级将重新核算。')" action="{{ url_for('pages.budget_delete_post', entry_id=b.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-ghost btn-sm text-accent" type="submit" title="撤销该笔成本流水">删</button>
               </form>
@@ -275,6 +312,104 @@
   </section>
 </div>
 
+{# 三合一财务量化决策实验室：盈亏平衡三模式 / 蒙特卡洛 1,000 次仿真 / 资金流向桑基与净利瀑布桥 #}
+<section class="panel sandbox-panel" id="breakevenSandbox"
+         data-drama-id="{{ drama.id }}"
+         data-default-heat="{{ drama.hongguo_heat if drama.hongguo_heat >= 1000 else 5800 }}">
+  <div class="panel-header" style="flex-wrap:wrap;gap:12px;">
+    <div>
+      <h2 class="panel-title">ROI 敏感性与盈亏平衡互动沙盘（三模式 · 蒙特卡洛 · 资金流向）</h2>
+      <p class="panel-meta" style="margin:4px 0 0;">支持三商业模式敏感性推演、1,000 次蒙特卡洛风险分布仿真及本剧资金桑基/瀑布流溯源。</p>
+    </div>
+    <div class="seg-tabs" role="tablist" aria-label="决策实验室视图切换">
+      <button type="button" class="seg-tab is-active" role="tab" aria-selected="true" data-lab-tab="sandbox">盈亏沙盘</button>
+      <button type="button" class="seg-tab" role="tab" aria-selected="false" data-lab-tab="montecarlo">蒙特卡洛 1,000 次</button>
+      <button type="button" class="seg-tab" role="tab" aria-selected="false" data-lab-tab="flow">资金桑基 / 瀑布</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="sbResetBtn">重置</button>
+    </div>
+  </div>
+
+  {# 公共参数控制条：商业模式切换 #}
+  <div class="model-switch-bar" id="sbModelBar" role="radiogroup" aria-label="短剧商业变现模式">
+    {% for mkey, mlabel in business_models.items() %}
+    <button type="button" class="model-pill {% if mkey == 'iaa_free' %}is-active{% endif %}" data-biz-model="{{ mkey }}">
+      {{ mlabel }}
+    </button>
+    {% endfor %}
+  </div>
+
+  {# Tab 1: 盈亏平衡与三模式推演 #}
+  <div class="lab-pane" data-lab-pane="sandbox">
+    <div class="sandbox-grid">
+      <div class="sandbox-controls">
+        <label class="sandbox-slider-row">
+          <div><span>制作投入浮动</span><strong class="mono" id="sbBudgetDeltaVal">+0%</strong></div>
+          <input id="sbBudgetDelta" type="range" min="-40" max="60" step="5" value="0" />
+        </label>
+        <label class="sandbox-slider-row">
+          <div><span>预期红果峰值热度</span><strong class="mono" id="sbTargetHeatVal">{{ (drama.hongguo_heat if drama.hongguo_heat >= 1000 else 5800) }}W</strong></div>
+          <input id="sbTargetHeat" type="range" min="1000" max="{{ slider_max_heat }}" step="200" value="{{ drama.hongguo_heat if drama.hongguo_heat >= 1000 else 5800 }}" />
+        </label>
+        <label class="sandbox-slider-row">
+          <div><span>IAA 广告变现景气度</span><strong class="mono" id="sbEcpmVal">1.00×</strong></div>
+          <input id="sbEcpm" type="range" min="0.70" max="1.40" step="0.05" value="1.00" />
+        </label>
+
+        <div class="sandbox-kpis">
+          <div><span>模拟投入</span><strong class="mono" id="sbKpiCost">--</strong></div>
+          <div><span>预测分账</span><strong class="mono text-positive" id="sbKpiRev">--</strong></div>
+          <div><span>模拟净利</span><div class="kpi-value mono" id="sbKpiProfit" style="font-size:17px;">--</div></div>
+          <div><span>分账收入倍数</span><strong class="mono" id="sbKpiRoi">--</strong></div>
+          <div><span>净投资回报率 ROI</span><strong class="mono" id="sbKpiTrueRoi">--</strong></div>
+          <div><span>保本线</span><strong class="mono" id="sbKpiBreakeven">--</strong>
+            <small id="sbLimit" hidden></small>
+          </div>
+        </div>
+        <div class="kpi-sub" id="sbKpiTier">当前监管分级：--</div>
+        <div class="sandbox-advice" id="sbAdviceText">正在初始化盈亏平衡推演…</div>
+      </div>
+
+      <div id="sandboxChart" class="chart-box" style="min-height:290px;"></div>
+    </div>
+
+    <div class="model-compare-strip" id="sbModelCompare"></div>
+  </div>
+
+  {# Tab 2: 蒙特卡洛 1,000 次随机风险仿真 #}
+  <div class="lab-pane" data-lab-pane="montecarlo" hidden>
+    <div class="mc-kpi-row">
+      <div class="stat-tile"><div class="kpi-label">亏损概率 P(分账收入倍数 &lt; 1x)</div><div class="kpi-value is-accent mono" id="mcLossProb">--</div></div>
+      <div class="stat-tile"><div class="kpi-label">悲观 P10 / 中位 P50 净利</div><div class="kpi-value mono" style="font-size:17px;" id="mcP10P50">--</div></div>
+      <div class="stat-tile"><div class="kpi-label">乐观 P90 净利 / 2x 爆款率</div><div class="kpi-value text-positive mono" style="font-size:17px;" id="mcP90Hit">--</div></div>
+      <div class="stat-tile"><div class="kpi-label">中位预期回本周期</div><div class="kpi-value mono" id="mcPayback">--</div></div>
+    </div>
+    <div id="monteCarloChart" class="chart-box" style="min-height:280px;margin-top:14px;"></div>
+  </div>
+
+  {# Tab 3: 单剧资金流向桑基图 + 净利瀑布桥 #}
+  <div class="lab-pane" data-lab-pane="flow" hidden>
+    <div class="flow-note" role="status">
+      <strong id="flowBasis">读取资金流水中…</strong>
+      <span id="financialFlowNote"></span>
+    </div>
+    <dl class="flow-amounts" aria-label="分账状态（万元）">
+      <div><dt>已到账</dt><dd class="mono text-positive" id="received_revenue">—</dd></div>
+      <div><dt>对账中</dt><dd class="mono" id="reconciling_revenue">—</dd></div>
+      <div><dt>手填 · 到账未登记</dt><dd class="mono" id="manual_revenue">—</dd></div>
+    </dl>
+    <div class="flow-dual-grid" id="financialFlowCharts" hidden>
+      <div>
+        <div class="panel-meta" style="margin-bottom:8px;">资金流向桑基图（悬停任意节点自动聚焦资金上下游，其余路径淡化）</div>
+        <div id="dramaSankeyChart" class="chart-box" style="min-height:290px;"></div>
+      </div>
+      <div>
+        <div class="panel-meta" style="margin-bottom:8px;">利润归因瀑布桥（总投入 → 各分账渠道 → 账面净利）</div>
+        <div id="dramaWaterfallChart" class="chart-box" style="min-height:290px;"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
 <section class="panel revenue-detail" id="revenue-panel">
   <div class="panel-header">
     <h2 class="panel-title">分账回款流水（{{ drama.revenue_entries|length }} 笔）</h2>
@@ -289,12 +424,10 @@
   <div class="panel-header">
     <h2 class="panel-title">台账变更留痕</h2>
     <div class="action-row">
-      <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.audit_logs') }}">变更审计中心</a>
-      <a class="btn btn-secondary btn-sm" href="{{ url_for('api.api_audit_logs', per_page=50) }}">全库审计 JSON</a>
+      <a class="btn btn-ghost btn-sm" href="{{ url_for('api.api_audit_logs', per_page=50) }}">全库审计 JSON</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.audit_logs') }}">全库审计台账 →</a>
     </div>
   </div>
-  {% set entities = dict(drama='剧目', studio='厂牌', schedule='通告', budget='成本', compliance='合规', revenue='回款') %}
-  {% set actions = dict(create='新增', update='更新', delete='移除', status_change='状态变更', tier_escalated='越线提级') %}
   {% if audit_logs %}
     <p class="panel-meta">最近 {{ audit_logs|length }} 条变更，时间按协调世界时（UTC）显示</p>
     <ol class="audit-timeline">
@@ -303,7 +436,7 @@
         <time datetime="{{ log.created_at }}Z">{{ log.created_at[:16]|replace('T',' ') }}</time>
         <span class="{{ 'text-accent' if log.action == 'tier_escalated' }}">{{ entities[log.entity_type] }} / {{ actions[log.action] }}</span>
         <b>{{ log.actor }}</b>
-        <span>{{ log.summary }}</span>
+        <span>{{ history_badge(log.summary) }} {{ log.summary }}</span>
       </li>
       {% endfor %}
     </ol>
@@ -311,5 +444,108 @@
     <p class="page-desc">本剧暂无变更记录。调整档案、登记流水或更新审核后，可在这里核对经办人与变更明细。</p>
   {% endif %}
 </section>
+<div data-role-section="history-dialog">
+{% if role.key == 'producer' %}
+<dialog class="modal-dialog audit-dialog" id="historicalBackfill" aria-labelledby="historyTitle">
+  <form method="post" action="{{ url_for('pages.historical_backfill_post', drama_id=drama.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2 class="panel-title" id="historyTitle">历史补录阶段订正</h2>
+    <p class="panel-meta">当前角色为{{ role.label }}，仅总制片可执行。订正和原因将写入审计。</p>
+    <p class="text-accent">补录不会自动解除合规阻断。</p>
+    <label class="form-field">
+      <span class="form-label">《{{ drama.title }}》从「{{ drama.stage }}」订正为</span>
+      <select class="select" name="stage" required>
+        <option value="">请选择历史阶段</option>
+        {% for s in stages if s != drama.stage %}<option>{{ s }}</option>{% endfor %}
+      </select>
+    </label>
+    {{ backfill_reason() }}
+    <div class="audit-actions">
+      <button type="button" class="btn btn-ghost" data-close-history>取消</button>
+      <button type="submit" class="btn btn-primary">确认订正阶段</button>
+    </div>
+  </form>
+</dialog>
+{% endif %}
+</div>
+
+{# 成本推演流水核销转实盘弹窗 #}
+<dialog class="modal-dialog audit-dialog" id="reconcileBudgetDialog" aria-labelledby="recBudgetTitle">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#budget-panel">
+    <div class="panel-header">
+      <h2 class="panel-title" id="recBudgetTitle">成本流水核销转实盘</h2>
+      <button type="button" class="btn btn-ghost" data-close-reconcile aria-label="关闭弹窗">&times;</button>
+    </div>
+    <p class="panel-meta" style="margin:0 0 14px;">填入财务实付金额与真实单据号后，将自动去除「模型推演」标记并重新核算全剧成本与监管分级。</p>
+    <div class="form-grid">
+      <label class="form-field"><span class="form-label">费用科目</span>
+        <select class="select" name="category">{% for c in budget_categories %}<option>{{ c }}</option>{% endfor %}</select>
+      </label>
+      <label class="form-field"><span class="form-label">实盘支出金额（万元） *</span>
+        <input class="input mono" type="number" step="0.01" min="0.01" max="5000" name="actual_amount" required>
+      </label>
+      <label class="form-field"><span class="form-label">实付入账日期 *</span>
+        <input class="input mono" type="date" name="spent_date" required>
+      </label>
+      <label class="form-field"><span class="form-label">核销经办人 *</span>
+        <input class="input" type="text" name="handler" maxlength="60" required>
+      </label>
+      <label class="form-field is-full"><span class="form-label">实盘付款凭证号 / 说明</span>
+        <input class="input" type="text" name="voucher_note" maxlength="260" placeholder="如：银行回单#202612-088">
+      </label>
+    </div>
+    <div class="audit-actions">
+      <button type="button" class="btn btn-ghost" data-close-reconcile>取消</button>
+      <button type="submit" class="btn btn-primary">确认核销转实盘</button>
+    </div>
+  </form>
+</dialog>
+
+{# 回款推演流水核销转实盘弹窗 #}
+<dialog class="modal-dialog audit-dialog" id="reconcileRevenueDialog" aria-labelledby="recRevenueTitle">
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ url_for('pages.drama_detail', drama_id=drama.id) }}#revenue-panel">
+    <div class="panel-header">
+      <h2 class="panel-title" id="recRevenueTitle">分账回款核销转实盘</h2>
+      <button type="button" class="btn btn-ghost" data-close-reconcile aria-label="关闭弹窗">&times;</button>
+    </div>
+    <p class="panel-meta" style="margin:0 0 14px;">填入红果平台实际结算金额与银行回单号，原子刷新全剧分账与七图现金流。</p>
+    <div class="form-grid">
+      <label class="form-field"><span class="form-label">结算账期 *</span>
+        <input class="input mono" type="month" name="settlement_month" required>
+      </label>
+      <label class="form-field"><span class="form-label">分账渠道</span>
+        <select class="select" name="channel_type">{% for c in revenue_channels %}<option>{{ c }}</option>{% endfor %}</select>
+      </label>
+      <label class="form-field"><span class="form-label">实盘回款金额（万元） *</span>
+        <input class="input mono" type="number" step="0.01" min="0.01" max="50000" name="amount" required>
+      </label>
+      <label class="form-field"><span class="form-label">回款状态</span>
+        <select class="select" name="status">{% for st in revenue_statuses %}<option>{{ st }}</option>{% endfor %}</select>
+      </label>
+      <label class="form-field"><span class="form-label">银行到账/对账日 *</span>
+        <input class="input mono" type="date" name="settled_date" required>
+      </label>
+      <label class="form-field"><span class="form-label">核销经办人 *</span>
+        <input class="input" type="text" name="handler" maxlength="60" required>
+      </label>
+      <label class="form-field is-full"><span class="form-label">实盘结算单号 / 银行回单备注</span>
+        <input class="input" type="text" name="voucher_note" maxlength="260" placeholder="如：红果对账单#HG-202612">
+      </label>
+    </div>
+    <div class="audit-actions">
+      <button type="button" class="btn btn-ghost" data-close-reconcile>取消</button>
+      <button type="submit" class="btn btn-primary">确认核销转实盘</button>
+    </div>
+  </form>
+</dialog>
+
 {% include "partials/settlement.html" %}
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/sandbox.js') }}"></script>
 {% endblock %}

@@ -1,7 +1,15 @@
 /**
- * 表单前端校验、立项页 9:16 竖屏打板封面实时预览、事前成本越线预警、单剧详情成本迷你图与厂牌编辑弹窗。
+ * 表单前端校验、立项页 9:16 竖屏打板封面实时预览、单剧详情成本迷你图与厂牌编辑弹窗。
  */
 (function () {
+  document.addEventListener("input", ({ target: field }) => {
+    if (field.name === "backfill_reason") {
+      field.setCustomValidity(Array.from(field.value.replace(/\s/g, "")).length < 6
+        ? "请填写至少 6 个非空白字符" : "");
+    }
+  });
+
+  // 与 compute_regulatory_tier 同口径。用百分之一万元累计，精确判断等于门槛的情况。
   function tier(amount, special) {
     return special || amount >= 30000 ? "一类" : amount >= 10000 ? "二类" : "三类";
   }
@@ -39,6 +47,11 @@
     if (!form) return;
     const preview = document.getElementById("slatePreview");
     const svg = preview.querySelector("svg");
+    const posterBox = document.getElementById("posterPreviewBox");
+    const posterImg = document.getElementById("posterPreviewImg");
+    const coverBadge = document.getElementById("coverPreviewBadge");
+    const fileInput = document.getElementById("cover_file");
+    const modeSelect = document.getElementById("cover_mode");
     const palettes = JSON.parse(preview.dataset.palettes);
     const fields = form.elements;
     const value = key => fields[key].value.trim();
@@ -50,16 +63,83 @@
         if (node) node.textContent = text;
       }
     };
+    let uploadedObjectUrl = "";
+
+    function syncCoverVisibility() {
+      if (!posterBox || !posterImg) return;
+      const hasSrc = Boolean(posterImg.getAttribute("src"));
+      const wantsPoster = !modeSelect || modeSelect.value !== "svg_slate";
+      const showPoster = hasSrc && wantsPoster;
+      posterBox.hidden = !showPoster;
+      preview.hidden = showPoster;
+      if (coverBadge) {
+        coverBadge.textContent = showPoster ? (uploadedObjectUrl ? "本地新海报" : "真实海报") : "艺术打板";
+      }
+    }
+
+    if (fileInput && posterImg) {
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) return;
+        if (uploadedObjectUrl) URL.revokeObjectURL(uploadedObjectUrl);
+        uploadedObjectUrl = URL.createObjectURL(file);
+        posterImg.src = uploadedObjectUrl;
+        if (modeSelect) modeSelect.value = "poster";
+        syncCoverVisibility();
+      });
+    }
+
+    const gate = document.getElementById("stagePreflight");
+    const original = gate.dataset.originalStage;
+    const blockers = JSON.parse(gate.dataset.blockers);
+    function bindHistoryForm() {
+      const history = document.getElementById("backfillCreate");
+      if (!history) return;
+      history.addEventListener("submit", event => {
+        if (!form.reportValidity()) event.preventDefault();
+      });
+      history.addEventListener("formdata", event => {
+        for (const [key, field] of new FormData(form)) {
+          if (key !== "csrf_token") event.formData.set(key, field);
+        }
+      });
+      history.querySelector("button").disabled = false;
+    }
+
+    bindHistoryForm();
+    document.addEventListener("frameledger:rolechange", bindHistoryForm);
+
+    function previewGate(planned) {
+      const stage = value("stage");
+      const gated = ["投流测试", "红果热播", "已收官"].includes(stage);
+      const unchanged = original === stage;
+      // 时长、AI 声明和分级按未保存的表单重算，保留备案专项核验与整改要求。
+      const reasons = blockers.filter(reason => !/^(单集最短时长|含 AI 生成内容|越线提级)/.test(reason));
+      if (Number(value("min_episode_seconds")) < 60) reasons.push("单集最短时长低于 60 秒");
+      if (value("has_ai_content") === "1" && gate.dataset.aiComplete !== "1") {
+        reasons.push(blockers.find(r => r.startsWith("含 AI")) || "尚缺 AI 制作证明");
+      }
+      const actual = tier(Math.round(Number(gate.dataset.actual) * 100), false);
+      const ranks = ["一类", "二类", "三类"];
+      if (ranks.indexOf(actual) < ranks.indexOf(planned)
+          && (gate.dataset.escalated !== "1" || blockers.some(r => r.startsWith("越线提级")))) {
+        reasons.push("实支已触发提级，尚未复审通过");
+      }
+      gate.classList.toggle("is-blocked", gated && !unchanged && reasons.length > 0);
+      const next = original ? "由总制片在详情页办理历史补录" : "由总制片在下方办理历史补录";
+      const hint = unchanged ? "保持原阶段编辑与补证不受门禁阻断。"
+        : gated ? "可先存为「后期剪辑」。若为历史档案，可" + next + "。"
+        : "可保存当前阶段，投流前请完成核验。";
+      gate.textContent = reasons.length ? reasons.join("；") + "。" + hint : "阶段预检通过，保存时将再次核验。";
+    }
 
     function syncPreview() {
       const budget = fields.budget_planned;
-      const tierEl = document.getElementById("tierPreview");
-      if (tierEl) {
-        const predicted = tier(Math.round(budget.valueAsNumber * 100), value("is_special") === "1");
-        tierEl.textContent = budget.validity.valid
-          ? "预计立项监管层级：" + predicted + "（一般题材以 100 万、300 万为分界）"
-          : "请填写有效预算以预判立项层级。";
-      }
+      const predicted = tier(Math.round(budget.valueAsNumber * 100), value("is_special") === "1");
+      previewGate(predicted);
+      document.getElementById("tierPreview").textContent = budget.validity.valid
+        ? "预计立项监管层级：" + predicted + "（一般题材以 100 万、300 万为分界）"
+        : "请填写有效预算以预判立项层级。";
       const pal = palettes[value("cover_palette")] || palettes.cinnabar;
       if (svg) {
         for (const [token, color] of Object.entries({plate: pal.bg, stripe: pal.accent, caption: pal.sub, lattice: pal.grid})) {
@@ -83,6 +163,14 @@
       const seconds = value("min_episode_seconds");
       update("rules", integerLabel("min_episode_seconds") + "s / " + (value("has_ai_content") === "1" ? "AI" : "无 AI"));
       document.getElementById("durationHint").hidden = !seconds || Number(seconds) >= 60;
+      if (posterBox) {
+        const setP = (sel, txt) => { const n = posterBox.querySelector(sel); if (n) n.textContent = txt; };
+        setP("[data-poster-code]", value("drama_code").toUpperCase() || "HG-2026-XX");
+        setP("[data-poster-ep]", integerLabel("episodes") + "集");
+        setP("[data-poster-meta]", value("genre") + " · " + value("channel") + " · " + value("stage"));
+        setP("[data-poster-title]", name);
+      }
+      syncCoverVisibility();
     }
     const box = document.getElementById("clientFormError");
     form.addEventListener("input", e => {
@@ -154,8 +242,20 @@
           axisLabel: { color: textSub, fontSize: 11 },
         },
         series: [
-          { name: "科目预算", type: "bar", barMaxWidth: 14, itemStyle: { color: muted, borderRadius: [3, 3, 0, 0] }, data: breakdown.planned || [] },
-          { name: "实际支出", type: "bar", barMaxWidth: 14, itemStyle: { color: accent, borderRadius: [3, 3, 0, 0] }, data: breakdown.actual || [] },
+          {
+            name: "科目预算",
+            type: "bar",
+            barMaxWidth: 14,
+            itemStyle: { color: muted, borderRadius: [3, 3, 0, 0] },
+            data: breakdown.planned || [],
+          },
+          {
+            name: "实际支出",
+            type: "bar",
+            barMaxWidth: 14,
+            itemStyle: { color: accent, borderRadius: [3, 3, 0, 0] },
+            data: breakdown.actual || [],
+          },
         ],
       });
     }

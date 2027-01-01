@@ -36,6 +36,7 @@
         <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
         <a class="nav-link {% if active_nav == 'home' %}is-active{% endif %}" href="{{ url_for('pages.index') }}">总览</a>
         <a class="nav-link {% if active_nav == 'dramas' %}is-active{% endif %}" href="{{ url_for('pages.dramas_list') }}" aria-label="短剧片单"><span>短剧</span>片单</a>
+        <a class="nav-link {% if active_nav == 'discover' %}is-active{% endif %}" href="{{ url_for('pages.discover_hongguo') }}" aria-label="红果全网搜剧"><span>全网</span>搜剧</a>
         <a class="nav-link {% if active_nav == 'compliance' %}is-active{% endif %}" href="{{ url_for('pages.compliance') }}" aria-label="合规审核">合规<span>审核</span></a>
         <a class="nav-link {% if active_nav == 'revenues' %}is-active{% endif %}" href="{{ url_for('pages.revenues') }}">分账回款</a>
         <a class="nav-link {% if active_nav == 'analytics' %}is-active{% endif %}" href="{{ url_for('pages.analytics_dashboard') }}" aria-label="数据洞察"><span>数据</span>洞察</a>
@@ -44,6 +45,18 @@
       </nav>
 
       <div class="header-actions">
+        {% set role = current_role_info() %}
+        <button type="button" class="role-pill-btn" id="roleSwitchBtn" title="切换演示身份（RBAC 权限隔离）与演示复位" aria-label="当前身份：{{ role.label }}">
+          <span class="role-dot" aria-hidden="true"></span>
+          <span id="currentRoleLabel">{{ role.label }}</span>
+        </button>
+        <button type="button" class="cmdk-trigger-btn" id="cmdkOpenBtn" title="极速命令检索（Ctrl+K）" aria-label="极速命令检索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span class="cmdk-trigger-label">检索</span>
+          <kbd class="mono">⌘K</kbd>
+        </button>
         <a class="btn btn-primary btn-sm" href="{{ url_for('pages.drama_create') }}">立项新剧</a>
         <button type="button" class="theme-toggle-btn" id="themeToggleBtn" title="切换深浅主题" aria-label="切换深浅主题">
           <svg id="themeIconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
@@ -82,16 +95,117 @@
     {% block content %}{% endblock %}
   </main>
 
-  <footer class="site-footer">
+  <footer class="site-footer no-print">
     <div class="footer-inner">
-      <span>帧序 · FrameLedger — 红果微短剧全周期制片排期、成本核算与分账洞察系统</span>
-      <span class="mono">FLASK 3 · SQLITE 7-TABLE RELATIONAL · <a href="{{ url_for('pages.audit_logs') }}">变更审计中心</a></span>
+      <span>帧序 · FrameLedger v5.0 — 红果微短剧全周期制片排期、成本核算与分账洞察系统</span>
+      <span style="display:flex;gap:14px;flex-wrap:wrap;">
+        <a href="{{ url_for('pages.dramas_list', view='board') }}">制片看板</a>
+        <a href="{{ url_for('pages.compare_dramas') }}">竞品对比台</a>
+        <a href="{{ url_for('pages.batch_import_page') }}">CSV 批量导入</a>
+        <a href="{{ url_for('pages.audit_logs') }}">变更审计中心</a>
+        <a href="{{ url_for('pages.api_docs_page') }}">OpenAPI 试验台</a>
+        <a href="{{ url_for('api.api_export_workbook_xlsx') }}" download>导出 Excel</a>
+      </span>
+      <span class="mono">FLASK 3 · SQLITE 7-TABLE · LOCAL ECHARTS 5 · 按 ? 看快捷键</span>
     </div>
   </footer>
+
+  {# 右下极简悬浮双微丸：双模 AI 制片参谋 + 90 秒评委导览（零视觉打扰，点开即现） #}
+  <div class="floating-dock no-print" aria-label="制片参谋与评委导览">
+    <button type="button" class="dock-pill" id="tourStartBtn" title="90 秒评委导览模式">评委导览</button>
+    <button type="button" class="dock-pill is-accent" id="advisorOpenBtn" title="双模 AI 制片参谋（离线直查 SQLite）">AI 参谋</button>
+  </div>
+
+  {# 双模 AI 制片参谋抽屉 #}
+  <aside class="context-drawer no-print" id="advisorDrawer" aria-label="双模 AI 制片财务参谋" hidden>
+    <div class="context-drawer-backdrop" data-close-advisor></div>
+    <div class="context-drawer-panel advisor-panel" role="dialog" aria-modal="false">
+      <div class="context-drawer-head">
+        <div>
+          <strong style="font-size:15px;">AI 制片参谋 · 双模问数</strong>
+          <div class="mono text-muted" id="advisorEngineTag" style="font-size:11px;">离线纯 Python 量化引擎（SQLite 实时直查）</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-advisor>Esc</button>
+      </div>
+      <template id="advisorMetrics">
+        <section class="advisor-metrics" aria-label="统计依据">
+          <strong></strong>
+          <div><span>分账收入倍数</span><b class="mono"></b></div>
+          <div><span>净投资回报率 ROI</span><b class="mono"></b></div>
+          <small></small>
+        </section>
+      </template>
+      <div class="advisor-feed" id="advisorFeed" role="log">
+        <div class="advisor-msg is-bot">
+          <div class="advisor-bot-head">你好，我是帧序制片财务参谋</div>
+          <p style="margin:6px 0 8px;font-size:13px;">直接输入剧名、题材或经营问题，我实时检索本地 SQLite 台账与统计模型作答（支持断网离线，配置 LLM Key 自动增强）：</p>
+          <div class="advisor-follow">
+            <button type="button" class="discover-chip" data-advisor-q="哪些在拍剧有 EFC 完工越级风险？">哪些在拍剧有 EFC 越级风险？</button>
+            <button type="button" class="discover-chip" data-advisor-q="古装权谋赛道的历史预算参考区间是多少？">古装权谋赛道的历史预算区间是多少？</button>
+            <button type="button" class="discover-chip" data-advisor-q="排查当前提审阻断与 60 秒红线剧目">排查提审阻断与 60 秒红线</button>
+            <button type="button" class="discover-chip" data-advisor-q="检查片场排期撞档与延期通告">检查片场排期撞档</button>
+          </div>
+        </div>
+      </div>
+      <div class="advisor-form" id="advisorForm" role="search">
+        <input class="input" id="advisorInput" type="text" maxlength="200" autocomplete="off"
+               placeholder="例如：对比厂牌 ROI、排查超支剧或诊断《某剧》…" aria-label="向 AI 制片参谋提问" />
+        <button type="button" id="advisorSubmitBtn" class="btn btn-primary btn-sm">诊断</button>
+      </div>
+    </div>
+  </aside>
+
+  {# RBAC 多角色演示切换与安全沙盒复位弹窗 #}
+  {% set cur_role = current_role_info() %}
+  <dialog class="modal-dialog role-dialog no-print" id="roleSwitchDialog" aria-labelledby="roleDlgTitle">
+    <div class="panel-header" style="margin-bottom:10px;">
+      <div>
+        <h2 class="panel-title" id="roleDlgTitle" style="font-size:17px;">多角色权限隔离（RBAC 演示）与沙盒复位</h2>
+        <p class="panel-meta" style="margin:4px 0 0;">后端采用真实 Session 鉴权：切至非授权角色提交写操作将触发规范 403 拦截并写入审计留痕。</p>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-role aria-label="关闭弹窗">✕</button>
+    </div>
+    <div class="role-card-grid">
+      {% for rkey, rinfo in rbac_roles.items() %}
+      <button type="button" class="role-option-card {% if cur_role.key == rkey %}is-active{% endif %}" data-select-role="{{ rkey }}">
+        <div class="role-option-head">
+          <strong>{{ rinfo.label }}</strong>
+          <span class="badge {% if rkey == 'producer' %}badge-accent{% elif rkey == 'viewer' %}badge-neutral{% else %}badge-positive{% endif %}">{{ rinfo.badge }}</span>
+        </div>
+        <p>{{ rinfo.scope }}</p>
+      </button>
+      {% endfor %}
+    </div>
+    <div class="role-reset-strip">
+      <div>
+        <strong>演示沙盒数据复位</strong>
+        <div class="kpi-sub">仅总制片可执行。将清空当前演示变更，重建 418 条种子数据并写入 1 条复位审计，共 419 条。</div>
+      </div>
+      <button type="button" class="btn btn-danger-outline btn-sm" id="sandboxResetDataBtn">清空变更并复位</button>
+    </div>
+  </dialog>
+
+  {# 全站 Ctrl+K / ⌘K 制片人极速命令面板 #}
+  <dialog class="modal-dialog cmdk-dialog no-print" id="cmdkDialog" aria-label="全站极速命令检索">
+    <div class="cmdk-head">
+      <input class="cmdk-input" id="cmdkInput" type="search" maxlength="80" autocomplete="off"
+             placeholder="输入剧名、编号、厂牌、主演、通告地点，或搜红果全网任意新剧…" aria-label="搜索全站与红果片库" />
+      <button type="button" class="btn btn-ghost btn-sm" data-close-cmdk>Esc</button>
+    </div>
+    <div class="cmdk-results" id="cmdkResults"></div>
+    <div class="cmdk-foot mono">
+      <span>↑↓ 切换 · Enter 直达 · Esc 关闭</span>
+      <span>支持在库台账 + 红果公开片库双轨秒搜</span>
+    </div>
+  </dialog>
 
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <script src="{{ url_for('static', filename='js/nav.js') }}"></script>
   <script src="{{ url_for('static', filename='js/forms.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/cmdk.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/drawer_shortcuts.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/advisor.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/tour.js') }}"></script>
   {% block scripts_extra %}{% endblock %}
 </body>
 </html>

@@ -15,7 +15,7 @@
 </div>
 
 <div class="form-workbench">
-  <form id="dramaEditorForm" class="panel" method="post" novalidate>
+  <form id="dramaEditorForm" class="panel" method="post" enctype="multipart/form-data" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div id="clientFormError" role="alert" class="flash-item flash-error" style="display:none;margin-bottom:16px;"></div>
 
@@ -65,11 +65,17 @@
 
       <div class="form-field">
         <label class="form-label" for="stage">当前制片阶段 *</label>
-        <select class="select" id="stage" name="stage" required>
+        <select class="select" id="stage" name="stage" required aria-describedby="stagePreflight">
           {% for s in stages %}
             <option value="{{ s }}" {% if form_data.get('stage') == s %}selected{% endif %}>{{ s }}</option>
           {% endfor %}
         </select>
+        <small id="stagePreflight" role="status" class="form-hint"
+               data-original-stage="{{ drama.stage if drama else '' }}"
+               data-blockers='{{ (drama.submission_blockers if drama else [])|tojson }}'
+               data-ai-complete="{{ 1 if drama and drama.compliance and drama.compliance.ai_proof_complete else 0 }}"
+               data-actual="{{ drama.actual_cost if drama else 0 }}"
+               data-escalated="{{ 1 if drama and drama.is_tier_escalated else 0 }}">阶段门禁预检</small>
       </div>
 
       <div class="form-field">
@@ -82,7 +88,7 @@
       <div class="form-field">
         <label class="form-label" for="budget_planned">核定总预算（万元） *</label>
         <input class="input mono {% if error_field == '核定预算（万元）' %}is-invalid{% endif %}"
-               id="budget_planned" name="budget_planned" type="number" step="0.01" min="1" required
+               id="budget_planned" name="budget_planned" max="5000" aria-describedby="tierPreview" type="number" step="0.01" min="1" required
                value="{{ form_data.get('budget_planned', '55.0') }}" />
       </div>
 
@@ -102,11 +108,11 @@
 
       <div class="form-field is-full">
         <label class="form-label" for="is_special">备案题材属性</label>
-        <select class="select" id="is_special" name="is_special">
+        <select class="select" id="is_special" name="is_special" aria-describedby="tierPreview">
           <option value="0">一般题材 · 按投资额度分级</option>
           <option value="1" {% if form_data.get('is_special') in (true, '1') %}selected{% endif %}>特殊题材 · 一类重点提级</option>
         </select>
-        <small role="status" id="tierPreview" class="form-hint"></small>
+        <span class="panel-meta" role="status" id="tierPreview"></span>
       </div>
 
       <div class="form-field">
@@ -145,7 +151,7 @@
       </div>
 
       <div class="form-field">
-        <label class="form-label" for="cover_palette">打板封面色阶</label>
+        <label class="form-label" for="cover_palette">打板封面色阶（无海报时使用）</label>
         <select class="select" id="cover_palette" name="cover_palette">
           <option value="cinnabar" {% if form_data.get('cover_palette') == 'cinnabar' %}selected{% endif %}>红果朱砂（Cinnabar）</option>
           <option value="ink" {% if form_data.get('cover_palette') == 'ink' %}selected{% endif %}>审片黛墨（Ink）</option>
@@ -154,6 +160,18 @@
           <option value="ochre" {% if form_data.get('cover_palette') == 'ochre' %}selected{% endif %}>暖陶赭石（Ochre）</option>
           <option value="slate" {% if form_data.get('cover_palette') == 'slate' %}selected{% endif %}>暗石银灰（Slate）</option>
         </select>
+      </div>
+
+      <div class="form-field is-full cover-upload-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+          <label class="form-label" for="cover_file" style="margin:0;">真实影视海报上传（JPG / PNG / WebP，2 MB 内，自动裁切 9:16）</label>
+          <select class="select" id="cover_mode" name="cover_mode" style="width:auto;min-width:170px;">
+            <option value="poster" {% if form_data.get('cover_source') in ('real_poster', 'uploaded') %}selected{% endif %}>优先展示真实海报</option>
+            <option value="svg_slate" {% if form_data.get('cover_source', 'svg_slate') == 'svg_slate' %}selected{% endif %}>使用 9:16 艺术打板</option>
+          </select>
+        </div>
+        <input class="input" id="cover_file" name="cover_file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" />
+        <small class="form-hint">选择本地海报后右侧即时预览；未上传新文件时将保留原海报或回退至艺术打板。</small>
       </div>
 
       <div class="form-field is-full">
@@ -170,17 +188,48 @@
     </div>
   </form>
 
-  {# 右侧 9:16 竖屏打板封面实时预览 #}
+  {% if mode == 'create' %}
+    {% from 'partials/audit.html' import backfill_reason %}
+    {% if current_role_info().key == 'producer' %}
+    <details class="panel backfill-entry" data-role-section="history-create">
+      <summary>历史补录建档 · 仅总制片</summary>
+      <form id="backfillCreate" method="post" enctype="multipart/form-data" action="{{ url_for('pages.historical_backfill_post') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <p class="panel-meta">按上方档案和所选阶段建档。补录原因将写入审计，补录不会自动解除合规阻断。</p>
+        {{ backfill_reason() }}
+        <button type="submit" class="btn btn-secondary" disabled>按历史阶段建档</button>
+        <noscript>请启用 JavaScript 以读取上方档案。</noscript>
+      </form>
+    </details>
+    {% else %}
+    <p class="backfill-entry text-accent" data-role-section="history-create">历史补录建档仅总制片可执行。当前角色为{{ current_role_info().label }}。</p>
+    {% endif %}
+  {% endif %}
+
+  {# 右侧 9:16 竖屏封面实时预览（真实海报 / 本地上传预览 / 艺术打板三态） #}
   <aside class="panel preview-panel">
     <div class="panel-header" style="margin-bottom:14px;">
-      <h2 class="panel-title" style="font-size:16px;">9:16 打板封面实时预览</h2>
-      <span class="panel-meta">随输入即时更新</span>
+      <h2 class="panel-title" style="font-size:16px;">9:16 竖屏封面实时预览</h2>
+      <span class="panel-meta" id="coverPreviewBadge">{{ '真实海报' if form_data.get('cover_path') and form_data.get('cover_source') in ('real_poster', 'uploaded') else '艺术打板' }}</span>
     </div>
+    {% set current_poster = cover_public_url(form_data.get('cover_path', '')) if form_data.get('cover_source') in ('real_poster', 'uploaded') else '' %}
     <div style="border-radius:10px;overflow:hidden;border:1px solid var(--border-strong);box-shadow:var(--shadow-poster);">
+      <div id="posterPreviewBox" class="slate-poster-frame" {% if not current_poster %}hidden{% endif %}>
+        <img id="posterPreviewImg" class="slate-poster-img" src="{{ current_poster }}" alt="剧目海报预览" />
+        <div class="slate-poster-scrim" aria-hidden="true"></div>
+        <div class="slate-poster-top">
+          <span class="poster-chip mono" data-poster-code>{{ form_data.get('drama_code', 'HG-2026-XX') }}</span>
+          <span class="poster-chip mono" data-poster-ep>{{ form_data.get('episodes', 80) }}集</span>
+        </div>
+        <div class="slate-poster-caption">
+          <div class="poster-caption-meta" data-poster-meta>{{ form_data.get('genre', '甜宠') }} · {{ form_data.get('channel', '女频') }} · {{ form_data.get('stage', '筹备立项') }}</div>
+          <div class="poster-caption-title" data-poster-title>{{ form_data.get('title') or '未命名红果微短剧' }}</div>
+        </div>
+      </div>
       {% from 'partials/cover_svg.html' import render_slate_cover %}
-      <div id="slatePreview" data-palettes='{{ cover_palettes|tojson }}'>{{ render_slate_cover(form_data) }}</div>
+      <div id="slatePreview" data-palettes='{{ cover_palettes|tojson }}' {% if current_poster %}hidden{% endif %}>{{ render_slate_cover(form_data, force_svg=True) }}</div>
     </div>
-    <p class="form-hint" style="margin:12px 0 0;">片名最多显示两行，底部标注单集最短时长与 AI 声明。</p>
+    <p class="form-hint" style="margin:12px 0 0;">支持上传本地真实海报自动裁切为 9:16 电影画幅，或随时切回场记打板。</p>
   </aside>
 </div>
 {% endblock %}

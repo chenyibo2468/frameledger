@@ -1,8 +1,37 @@
-{# 预览、片单和档案共用同一张 9:16 场记板。 #}
-{% macro render_slate_cover(drama, compact=False) %}
+{# 三态统一 9:16 竖屏封面宏：优先真实影视/上传海报，无图时优雅回退至高定场记打板 SVG。 #}
+{% macro render_slate_cover(drama, compact=False, force_svg=False) %}
 {% set pal = get_cover_palette(drama.cover_palette|default('cinnabar')) %}
 {% set title = drama.title|default('', true)|trim or '未命名红果微短剧' %}
 {% set code = drama.drama_code|default('', true)|trim|upper or 'HG-2026-XX' %}
+{% set cpath = drama.cover_path|default('', true)|trim %}
+{% set csource = drama.cover_source|default('svg_slate', true)|trim %}
+{% set origin = drama.data_origin|default('studio_ledger', true)|trim %}
+{% set poster_url = cover_public_url(cpath) if (cpath and csource in ('real_poster', 'uploaded') and not force_svg) else '' %}
+{% if poster_url %}
+<div class="slate-poster-frame {% if compact %}is-compact{% endif %}"
+     style="--plate:{{ pal.bg }};--stripe:{{ pal.accent }};">
+  <img class="slate-poster-img" src="{{ poster_url }}" alt="{{ title }} 影视海报封面" loading="{{ 'lazy' if compact else 'eager' }}" decoding="async" />
+  <div class="slate-poster-scrim" aria-hidden="true"></div>
+  <div class="slate-poster-top">
+    <span class="poster-chip mono">{{ code }}</span>
+    {% if origin == 'hongguo_import' %}
+      <span class="poster-chip is-origin">红果直采</span>
+    {% else %}
+      <span class="poster-chip mono">{{ drama.episodes|int if drama.episodes else '—' }}集</span>
+    {% endif %}
+  </div>
+  {% if not compact %}
+  <div class="slate-poster-caption">
+    <div class="poster-caption-meta">{{ drama.genre }} · {{ drama.channel }} · {{ drama.stage }}</div>
+    <div class="poster-caption-title">{{ title }}</div>
+    <div class="poster-caption-foot mono">
+      <span>{{ drama.min_episode_seconds|default(75)|int }}s / {{ 'AI 视效' if drama.has_ai_content in (true, '1', 1) else '真人实拍' }}</span>
+      <span>{{ '本地上传' if csource == 'uploaded' else '真实海报' }}</span>
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% else %}
 {# 编号与集数共用一行，宽字符使用更短的显示上限。 #}
 {% set code_limit = 14 if code.isascii() else 10 %}
 {% set cut = title.find('：') + 1 %}
@@ -41,7 +70,8 @@
     <text data-cover="meta" x="40" y="357">{{ drama.genre }} · {{ drama.channel }}</text>
     <rect x="30" y="394" width="80" height="25" rx="3" fill="color-mix(in srgb, var(--stripe) 22%, var(--plate))" stroke="var(--stripe)"/>
     <text data-cover="stage" x="70" y="411" text-anchor="middle">{{ drama.stage }}</text>
-    <text data-cover="rules" x="240" y="411" text-anchor="end" fill="var(--caption)" font-family="Consolas, monospace">{{ drama.min_episode_seconds|default(75)|int }}s / {{ 'AI' if drama.has_ai_content in (true, '1') else '无 AI' }}</text>
+    <text data-cover="rules" x="240" y="411" text-anchor="end" fill="var(--caption)" font-family="Consolas, monospace">{{ drama.min_episode_seconds|default(75)|int }}s / {{ 'AI' if drama.has_ai_content in (true, '1', 1) else '无 AI' }}</text>
   </g>
 </svg>
+{% endif %}
 {% endmacro %}

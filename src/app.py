@@ -8,6 +8,7 @@ from pathlib import Path
 
 from flask import Flask, render_template, request
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
@@ -17,7 +18,18 @@ from src.blueprints.api import api_bp, api_error
 from src.blueprints.pages import pages_bp
 from src.config import Config, DEFAULT_DB_PATH
 from src.extensions import db
-from src.security import PathInteger, csrf_token, enforce_size_limit, protect_forms, security_headers
+from src.models import format_roi_pct
+from src.security import (
+    RBAC_ROLES,
+    PathInteger,
+    csrf_token,
+    enforce_rbac,
+    enforce_size_limit,
+    get_current_role_info,
+    protect_forms,
+    security_headers,
+)
+from src.services.cover_service import cover_public_url
 from src.services.drama_service import get_cover_palette
 from src.services.seed_service import init_sqlite_database
 
@@ -30,12 +42,14 @@ def create_app(config_class: type[Config] = Config) -> Flask:
         static_folder="static",
     )
     app.config.from_object(config_class)
+    if app.config.get("TRUST_PROXY_HEADERS"):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     # 若使用默认 SQLite 文件且尚未初始化，自动建库并灌入演示数据，确保开箱即用
     db_uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
     if (
         not app.config.get("TESTING")
-        and db_uri.endswith("frameledger.db")
+        and db_uri == f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
         and not DEFAULT_DB_PATH.exists()
     ):
         init_sqlite_database(DEFAULT_DB_PATH, load_seed=True)
@@ -44,8 +58,12 @@ def create_app(config_class: type[Config] = Config) -> Flask:
     app.url_map.converters["int"] = PathInteger
     app.before_request(enforce_size_limit)
     app.before_request(protect_forms)
+    app.before_request(enforce_rbac)
     app.after_request(security_headers)
+    app.jinja_env.filters["roi_pct"] = format_roi_pct
     app.jinja_env.globals["csrf_token"] = csrf_token
+    app.jinja_env.globals["current_role_info"] = get_current_role_info
+    app.jinja_env.globals["rbac_roles"] = RBAC_ROLES
 
     # 注册视图与 JSON API 蓝图
     app.register_blueprint(pages_bp)
@@ -53,6 +71,7 @@ def create_app(config_class: type[Config] = Config) -> Flask:
 
     # 注册模板全局辅助工具（注册到 jinja_env.globals 确保 {% from ... import %} 宏内可见）
     app.jinja_env.globals["get_cover_palette"] = get_cover_palette
+    app.jinja_env.globals["cover_public_url"] = cover_public_url
 
     # 路由匹配失败时尚未选定蓝图，需在应用层按路径区分接口与页面。
     @app.errorhandler(HTTPException)

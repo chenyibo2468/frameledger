@@ -2,13 +2,35 @@
 
 {% block title %}全局片场通告调度板 · 帧序 FrameLedger{% endblock %}
 
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
     <h1 class="page-title">全局片场通告与排期调度</h1>
-    <p class="page-desc">按状态查找通告，直接在排期表中更新拍摄进度。</p>
+    <p class="page-desc">支持多剧甘特时间线与资源撞档侦测，点击任意通告即可打印电影制片标准 A4 每日通告单（Call Sheet）。</p>
+  </div>
+  <div class="seg-tabs" role="tablist" aria-label="排期视图切换">
+    <button type="button" class="seg-tab is-active" data-sch-view="gantt">甘特时间线</button>
+    <button type="button" class="seg-tab" data-sch-view="table">通告台账表</button>
   </div>
 </div>
+
+{% if gantt_summary.conflicts %}
+<aside class="audit-alert" style="margin-bottom:18px;" aria-label="片场资源撞档预警">
+  <div>
+    <strong>检测到 {{ gantt_summary.conflict_count }} 处跨剧组资源撞档冲突</strong>
+    <div class="kpi-sub">
+      {% for c in gantt_summary.conflicts[:2] %}
+        {{ c.advice }}{% if not loop.last %} ｜ {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  <span class="badge badge-accent">建议错峰调档</span>
+</aside>
+{% endif %}
 
 {# 四状态实时汇总读数 #}
 <section class="analytics-kpis" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:22px;">
@@ -76,10 +98,19 @@
 
   <button class="btn btn-primary btn-sm" type="submit">筛选通告</button>
   <a class="btn btn-ghost btn-sm" href="{{ url_for('pages.schedules_board') }}">查看全部</a>
-  <span class="mono text-muted" style="margin-left:auto;font-size:12.5px;">共显示 {{ schedules | length }} 条通告</span>
+  <span class="mono text-muted" style="margin-left:auto;font-size:12.5px;">共显示 {{ schedules | length }} 条通告 · 撞档 {{ gantt_summary.conflict_count }} 处</span>
 </form>
 
-<div class="ledger-table-wrap">
+<section class="panel" id="scheduleGanttPanel" style="margin-bottom:22px;">
+  <div class="panel-header" style="margin-bottom:10px;">
+    <h2 class="panel-title" style="font-size:16px;">多剧片场排期甘特时间线（StudioBinder Stripboard）</h2>
+    <span class="panel-meta">青瓷绿＝已杀青 · 琥珀＝拍摄中 · 深灰＝待拍摄 · 朱砂红＝延期/撞档（点击条块直开 A4 通告单）</span>
+  </div>
+  <div id="scheduleGanttChart" class="chart-box-tall" style="min-height:360px;"></div>
+  <script id="scheduleGanttData" type="application/json">{{ gantt_summary | tojson }}</script>
+</section>
+
+<div class="ledger-table-wrap" id="scheduleTableWrap">
   <table class="ledger-table schedule-table">
     <thead>
       <tr>
@@ -94,7 +125,7 @@
     </thead>
     <tbody>
       {% for s in schedules %}
-      <tr>
+      <tr class="{% if s.id in conflict_ids %}is-conflict-row{% endif %}">
         <td class="mono">
           <div>{{ s.shoot_date }}</div>
           <div class="text-muted" style="font-size:11.5px;">DAY {{ "%02d"|format(s.shoot_day) }}</div>
@@ -106,7 +137,10 @@
           <div class="mono text-muted" style="font-size:11.5px;">{{ s.drama.drama_code if s.drama else '' }}</div>
         </td>
         <td class="mono">{{ s.scene_range }}</td>
-        <td>{{ s.location }}</td>
+        <td>
+          {{ s.location }}
+          {% if s.id in conflict_ids %}<span class="badge badge-accent" style="margin-left:4px;">撞档</span>{% endif %}
+        </td>
         <td>
           <div>{{ s.lead_crew }}</div>
           {% if s.notes %}<div class="text-muted" style="font-size:12px;">{{ s.notes }}</div>{% endif %}
@@ -122,8 +156,9 @@
             </select>
           </form>
         </td>
-        <td>
-          <form method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
+        <td style="white-space:nowrap;">
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('pages.schedule_call_sheet', schedule_id=s.id) }}">通告单</a>
+          <form style="display:inline;" method="post" onsubmit="return confirm('确认删除这条拍摄通告？删除后无法恢复。')" action="{{ url_for('pages.schedule_delete_post', schedule_id=s.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ request.full_path }}" />
             <button class="btn btn-ghost btn-sm text-accent" type="submit">删除</button>
@@ -138,4 +173,8 @@
     </tbody>
   </table>
 </div>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/board_gantt.js') }}"></script>
 {% endblock %}

@@ -2,13 +2,26 @@
 
 {% block title %}承制厂牌管理中心 · 帧序 FrameLedger{% endblock %}
 
+{% block head_extra %}
+<script src="{{ url_for('static', filename='vendor/echarts.min.js') }}"></script>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
   <div>
     <h1 class="page-title">承制厂牌与主创团队</h1>
-    <p class="page-desc">当前合作 <strong class="mono">{{ studios | length }}</strong> 家厂牌。移除厂牌前，请先将关联剧目转至其他厂牌。</p>
+    <p class="page-desc">当前合作 <strong class="mono">{{ studios | length }}</strong> 家厂牌。下方星图实时映射厂牌、题材赛道与头部热剧的收益拓扑关系。</p>
   </div>
 </div>
+
+{# 厂牌—题材—热剧 收益关系星图（悬停聚焦邻接，点击节点直达） #}
+<section class="panel" style="margin-bottom:24px;">
+  <div class="panel-header" style="margin-bottom:8px;">
+    <h2 class="panel-title" style="font-size:17px;">厂牌 · 题材 · 代表热剧收益关系星图</h2>
+    <span class="panel-meta">节点面积按累计分账和分账收入倍数 加权 · 悬停高亮关联链路，点击直达档案</span>
+  </div>
+  <div id="studioNetworkChart" class="chart-box-tall" style="min-height:360px;"></div>
+</section>
 
 {# 新建承制厂牌面板 #}
 <section class="panel" style="margin-bottom:26px;">
@@ -83,8 +96,9 @@
         <div class="kpi-value text-positive" style="font-size:18px;">{{ "%.0f"|format(st.total_revenue) }}万</div>
       </div>
       <div class="kpi-cell" style="padding:12px 0 10px 12px;">
-        <div class="kpi-label">上线均 ROI</div>
-        <div class="kpi-value is-accent" style="font-size:18px;">{{ "%.2fx"|format(st.avg_roi) if st.avg_roi else '--' }}</div>
+        <div class="kpi-label">已变现平均分账收入倍数</div>
+        <div class="kpi-value is-accent" style="font-size:18px;">{{ "%.2fx"|format(st.avg_revenue_multiple) }}</div>
+        <div class="kpi-sub">平均净投资回报率 ROI {{ st.avg_true_roi_pct|roi_pct }}</div>
       </div>
     </div>
 
@@ -144,4 +158,8 @@
       </div>
     </form>
 </dialog>
+{% endblock %}
+
+{% block scripts_extra %}
+<script src="{{ url_for('static', filename='js/studio_graph.js') }}"></script>
 {% endblock %}

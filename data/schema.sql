@@ -54,6 +54,9 @@ CREATE TABLE dramas (
     studio_id INTEGER NOT NULL,
     logline TEXT NOT NULL DEFAULT '',
     cover_palette VARCHAR(30) NOT NULL DEFAULT 'cinnabar',
+    cover_path VARCHAR(255) NOT NULL DEFAULT '',
+    cover_source VARCHAR(20) NOT NULL DEFAULT 'svg_slate' CHECK (cover_source IN ('svg_slate', 'real_poster', 'uploaded')),
+    data_origin VARCHAR(20) NOT NULL DEFAULT 'studio_ledger' CHECK (data_origin IN ('studio_ledger', 'hongguo_import')),
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (studio_id) REFERENCES studios(id) ON DELETE RESTRICT

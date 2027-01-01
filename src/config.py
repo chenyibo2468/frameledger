@@ -38,6 +38,14 @@ class Config:
     ITEMS_PER_PAGE = 9
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
+    SESSION_COOKIE_SECURE = (
+        os.getenv("RENDER", "").lower() == "true"
+        or os.getenv("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes")
+    )
+    TRUST_PROXY_HEADERS = (
+        SESSION_COOKIE_SECURE
+        or os.getenv("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes")
+    )
     MAX_CONTENT_LENGTH = 2 * 1024 * 1024
 
 
@@ -45,4 +53,6 @@ class TestingConfig(Config):
     """自动化测试专用配置（使用独立临时或内存数据库）。"""
 
     TESTING = True
+    SESSION_COOKIE_SECURE = False
+    TRUST_PROXY_HEADERS = False
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"

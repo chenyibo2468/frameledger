@@ -7,14 +7,43 @@ from werkzeug.exceptions import HTTPException
 
 from src.extensions import db
 
+from src.security import RBAC_ROLES, get_current_role_info, set_current_role
+from src.services.advisor_service import (
+    ask_production_advisor,
+    build_openapi_catalog,
+    reset_demo_database_safely,
+)
 from src.services.audit_service import ACTION_LABELS, ENTITY_LABELS, audit_filters, list_audit_logs
 from src.services.analytics_service import get_dashboard_analytics, get_drama_cost_breakdown
+from src.services.batch_import_service import build_template_csv, commit_csv_import, preview_csv_import
 from src.services.compliance_service import export_compliance_csv, list_compliance, update_compliance
+from src.services.estimator_service import estimate_drama_ledger, import_estimated_drama
+from src.services.export_pack_service import build_audit_archive_zip, build_financial_workbook_xlsx
+from src.services.hongguo_service import (
+    get_hongguo_showcase,
+    search_hongguo_dramas,
+    sync_hongguo_catalog_incremental,
+)
+from src.services.intelligence_service import (
+    build_drama_comparison,
+    build_drama_financial_flow,
+    compute_breakeven_sandbox,
+    compute_drama_efc,
+    quick_search_workspace,
+    render_diagnostics_markdown,
+)
+from src.services.reconcile_service import reconcile_budget_entry, reconcile_revenue_entry
 from src.services.revenue_service import (
     create_revenue_entry, delete_revenue_entry, export_revenues_csv, list_revenues, update_revenue_status,
 )
+from src.services.schedule_intel_service import (
+    build_drama_quick_peek,
+    build_schedule_gantt_and_conflicts,
+    build_studio_network_graph,
+)
 from src.services.drama_service import (
     ServiceValidationError,
+    backfill_historical_drama,
     catalog_filters,
     csv_text,
     _parse_int,
@@ -31,6 +60,7 @@ from src.services.drama_service import (
     list_dramas,
     list_schedules,
     list_studios,
+    transition_drama_stage,
     update_drama,
     update_schedule_status,
     update_studio,
@@ -124,6 +154,10 @@ def api_health():
     return jsonify({"ok": True, "service": "FrameLedger", "status": "running"})
 
 
+# ---------------------------------------------------------------------------
+# 1. 短剧 CRUD & CSV 导出 API
+# ---------------------------------------------------------------------------
+
 @api_bp.route("/dramas", methods=["GET"])
 def api_list_dramas():
     result = list_dramas(
@@ -153,6 +187,14 @@ def api_create_drama():
     payload = _json_object()
     drama = create_drama(payload)
     return jsonify({"ok": True, "data": drama.to_dict(include_children=True)}), 201
+
+
+@api_bp.post("/dramas/historical-backfill")
+@api_bp.post("/dramas/<int:drama_id>/historical-backfill")
+def api_historical_backfill(drama_id=None):
+    """总制片补录历史剧目或订正历史阶段，必填 backfill_reason（至少 6 字）。"""
+    drama = backfill_historical_drama(_json_object(), drama_id)
+    return jsonify(ok=True, data=drama.to_dict(include_children=True)), 201 if drama_id is None else 200
 
 
 @api_bp.route("/dramas/<int:drama_id>", methods=["GET"])
@@ -204,6 +246,10 @@ def api_export_compliance_csv():
     return _csv_response(export_compliance_csv(list_compliance(request.args)["items"]), "compliance")
 
 
+# ---------------------------------------------------------------------------
+# 2. 承制厂牌 CRUD API
+# ---------------------------------------------------------------------------
+
 @api_bp.route("/studios", methods=["GET"])
 def api_list_studios():
     return jsonify({"ok": True, "data": [s.to_dict() for s in list_studios(with_metrics=True)]})
@@ -228,6 +274,10 @@ def api_delete_studio(studio_id: int):
     name = delete_studio(studio_id)
     return jsonify({"ok": True, "deleted_name": name})
 
+
+# ---------------------------------------------------------------------------
+# 3. 拍摄通告 & 成本流水 API
+# ---------------------------------------------------------------------------
 
 @api_bp.route("/schedules", methods=["GET"])
 def api_list_schedules():
@@ -273,7 +323,7 @@ def api_create_budget_entry(drama_id: int):
             "drama_metrics": {
                 "actual_cost": drama.actual_cost,
                 "overrun_rate": drama.overrun_rate,
-                "net_roi": drama.net_roi,
+                "net_roi": drama.net_roi, **drama.return_metrics(),
                 **drama.regulatory_metrics(),
             },
         }
@@ -291,7 +341,7 @@ def api_delete_budget_entry(entry_id: int):
             "drama_metrics": {
                 "actual_cost": drama.actual_cost,
                 "overrun_rate": drama.overrun_rate,
-                "net_roi": drama.net_roi,
+                "net_roi": drama.net_roi, **drama.return_metrics(),
                 **drama.regulatory_metrics(),
             },
         }
@@ -308,19 +358,22 @@ def api_revenues():
 @api_bp.post("/dramas/<int:drama_id>/revenue-entries")
 def api_create_revenue_entry(drama_id: int):
     entry = create_revenue_entry(drama_id, _json_object())
-    return jsonify(ok=True, data=entry.to_dict(), drama_metrics=entry.drama.revenue_metrics()), 201
+    return jsonify(ok=True, data=entry.to_dict(), drama_metrics=entry.drama.revenue_metrics(),
+                   return_metrics=entry.drama.return_metrics()), 201
 
 
 @api_bp.patch("/revenue-entries/<int:entry_id>")
 def api_patch_revenue_entry(entry_id: int):
     entry = update_revenue_status(entry_id, _json_object())
-    return jsonify(ok=True, data=entry.to_dict(), drama_metrics=entry.drama.revenue_metrics())
+    return jsonify(ok=True, data=entry.to_dict(), drama_metrics=entry.drama.revenue_metrics(),
+                   return_metrics=entry.drama.return_metrics())
 
 
 @api_bp.delete("/revenue-entries/<int:entry_id>")
 def api_delete_revenue_entry(entry_id: int):
     drama = delete_revenue_entry(entry_id)
-    return jsonify(ok=True, drama_id=drama.id, drama_metrics=drama.revenue_metrics())
+    return jsonify(ok=True, drama_id=drama.id, drama_metrics=drama.revenue_metrics(),
+                   return_metrics=drama.return_metrics())
 
 
 @api_bp.get("/compliance")
@@ -355,6 +408,258 @@ def api_analytics_drama(drama_id: int):
             "data": {
                 "drama": drama.to_dict(),
                 "breakdown": get_drama_cost_breakdown(drama),
+                "efc": compute_drama_efc(drama),
             },
         }
     )
+
+
+@api_bp.get("/analytics/drama/<int:drama_id>/financial-flow")
+def api_drama_financial_flow(drama_id: int):
+    drama = get_drama_or_404(drama_id)
+    return jsonify(
+        ok=True,
+        data={
+            "efc": compute_drama_efc(drama),
+            "flow": build_drama_financial_flow(drama),
+        },
+    )
+
+
+@api_bp.get("/export/workbook.xlsx")
+def api_export_workbook_xlsx():
+    payload = build_financial_workbook_xlsx(
+        genre=request.args.get("genre", "").strip(),
+        channel=request.args.get("channel", "").strip(),
+        stage=request.args.get("stage", "").strip(),
+    )
+    return Response(
+        payload,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": "attachment; filename=frameledger_financial_workbook.xlsx"},
+    )
+
+
+@api_bp.get("/export/audit-pack.zip")
+def api_export_audit_pack_zip():
+    payload = build_audit_archive_zip(
+        genre=request.args.get("genre", "").strip(),
+        channel=request.args.get("channel", "").strip(),
+        stage=request.args.get("stage", "").strip(),
+    )
+    return Response(
+        payload,
+        mimetype="application/zip",
+        headers={"Content-Disposition": "attachment; filename=frameledger_audit_pack.zip"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. 红果全网短剧检索、全周期流水精算与一键入库 API
+# ---------------------------------------------------------------------------
+
+@api_bp.get("/hongguo/showcase")
+def api_hongguo_showcase():
+    limit = _integer_arg("limit", 12, 40)
+    return jsonify(ok=True, data=get_hongguo_showcase(limit=limit))
+
+
+@api_bp.get("/hongguo/search")
+def api_hongguo_search():
+    q = request.args.get("q", "").strip()
+    if len(q) > 80:
+        raise ServiceValidationError("搜索关键词不能超过 80 个字符", field="q")
+    limit = _integer_arg("limit", 10, 30)
+    data = search_hongguo_dramas(q, limit=limit)
+    return jsonify(ok=True, data=data)
+
+
+@api_bp.post("/hongguo/estimate")
+def api_hongguo_estimate():
+    payload = _json_object()
+    result = estimate_drama_ledger(payload)
+    return jsonify(ok=True, data=result)
+
+
+@api_bp.post("/hongguo/import")
+def api_hongguo_import():
+    payload = _json_object()
+    drama = import_estimated_drama(payload)
+    return jsonify(ok=True, data=drama.to_dict(include_children=True)), 201
+
+
+# ---------------------------------------------------------------------------
+# 5. v4.0 统计诊断简报、盈亏平衡沙盘、竞品对比、核销转实盘、批量导入与 Ctrl+K 检索 API
+# ---------------------------------------------------------------------------
+
+@api_bp.get("/analytics/report.md")
+def api_analytics_report_md():
+    data = get_dashboard_analytics(
+        genre=request.args.get("genre", "").strip(),
+        channel=request.args.get("channel", "").strip(),
+        stage=request.args.get("stage", "").strip(),
+    )
+    md = render_diagnostics_markdown(data)
+    return Response(
+        md,
+        mimetype="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=frameledger_diagnostics_report.md"},
+    )
+
+
+@api_bp.post("/analytics/sandbox")
+def api_analytics_sandbox():
+    return jsonify(ok=True, data=compute_breakeven_sandbox(_json_object()))
+
+
+@api_bp.get("/compare")
+def api_compare_dramas():
+    raw = request.args.get("ids", "").strip()
+    ids = []
+    for part in raw.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        ids.append(_parse_int(part, "剧目编号", 1, 2**63 - 1, field="ids"))
+    return jsonify(ok=True, data=build_drama_comparison(ids))
+
+
+@api_bp.get("/quick-search")
+def api_quick_search():
+    q = request.args.get("q", "").strip()
+    if len(q) > 80:
+        raise ServiceValidationError("搜索词不能超过 80 字符", field="q")
+    return jsonify(ok=True, data=quick_search_workspace(q))
+
+
+@api_bp.patch("/budget-entries/<int:entry_id>/reconcile")
+def api_reconcile_budget(entry_id: int):
+    entry = reconcile_budget_entry(entry_id, _json_object())
+    drama = entry.drama
+    return jsonify(
+        ok=True,
+        data=entry.to_dict(),
+        drama_metrics={
+            "actual_cost": drama.actual_cost,
+            "overrun_rate": drama.overrun_rate,
+            "net_roi": drama.net_roi, **drama.return_metrics(),
+            **drama.regulatory_metrics(),
+        },
+    )
+
+
+@api_bp.patch("/revenue-entries/<int:entry_id>/reconcile")
+def api_reconcile_revenue(entry_id: int):
+    entry = reconcile_revenue_entry(entry_id, _json_object())
+    return jsonify(ok=True, data=entry.to_dict(), drama_metrics=entry.drama.revenue_metrics(),
+                   return_metrics=entry.drama.return_metrics())
+
+
+@api_bp.get("/batch-import/template/<kind>.csv")
+def api_batch_import_template(kind: str):
+    content = build_template_csv(kind)
+    return _csv_response(content, f"template_{kind}")
+
+
+def _extract_batch_csv_payload() -> tuple[str, str | bytes]:
+    if request.is_json:
+        payload = _json_object()
+        kind = str(payload.get("kind") or "").strip()
+        csv_body = str(payload.get("csv_text") or "")
+        return kind, csv_body
+    kind = request.form.get("kind", "").strip()
+    file_obj = request.files.get("file")
+    if file_obj and file_obj.filename:
+        return kind, file_obj.read()
+    return kind, request.form.get("csv_text", "")
+
+
+@api_bp.post("/batch-import/preview")
+def api_batch_import_preview():
+    kind, raw = _extract_batch_csv_payload()
+    return jsonify(ok=True, data=preview_csv_import(kind, raw))
+
+
+@api_bp.post("/batch-import/commit")
+def api_batch_import_commit():
+    kind, raw = _extract_batch_csv_payload()
+    return jsonify(ok=True, data=commit_csv_import(kind, raw)), 201
+
+
+# ---------------------------------------------------------------------------
+# 6. v5.0 制片看板门禁流转、右侧速览抽屉、甘特冲突侦测、厂牌星图与红果增量同步 API
+# ---------------------------------------------------------------------------
+
+@api_bp.patch("/dramas/<int:drama_id>/stage")
+def api_transition_drama_stage(drama_id: int):
+    payload = _json_object()
+    target_stage = str(payload.get("stage") or "").strip()
+    actor = str(payload.get("actor") or "制片看板").strip()[:40] or "制片看板"
+    drama = transition_drama_stage(drama_id, target_stage, actor=actor)
+    return jsonify(ok=True, data=drama.to_dict())
+
+
+@api_bp.get("/dramas/<int:drama_id>/quick-peek")
+def api_drama_quick_peek(drama_id: int):
+    return jsonify(ok=True, data=build_drama_quick_peek(drama_id))
+
+
+@api_bp.get("/schedules/gantt")
+def api_schedules_gantt():
+    status = request.args.get("status", "").strip()
+    drama_id = _integer_arg("drama_id")
+    return jsonify(ok=True, data=build_schedule_gantt_and_conflicts(status=status, drama_id=drama_id))
+
+
+@api_bp.get("/studios/network")
+def api_studios_network():
+    return jsonify(ok=True, data=build_studio_network_graph())
+
+
+@api_bp.post("/hongguo/sync")
+def api_hongguo_sync():
+    return jsonify(ok=True, data=sync_hongguo_catalog_incremental())
+
+
+# ---------------------------------------------------------------------------
+# 7. v5.0 双模 AI 制片参谋、多角色 RBAC 演示鉴权、OpenAPI 契约与受保护沙盒复位 API
+# ---------------------------------------------------------------------------
+
+@api_bp.post("/advisor/ask")
+def api_advisor_ask():
+    """双模制片财务参谋问数（默认离线 SQLite 量化直查，配 Key 自动增强真 LLM）。"""
+    payload = _json_object()
+    return jsonify(ok=True, data=ask_production_advisor(str(payload.get("question") or "")))
+
+
+@api_bp.get("/auth/role")
+def api_get_role():
+    """查询当前会话演示 RBAC 角色与全部可选角色清单。"""
+    return jsonify(ok=True, data={"current": get_current_role_info(), "roles": list(RBAC_ROLES.values())})
+
+
+@api_bp.post("/auth/role")
+def api_set_role():
+    """一键切换当前会话演示 RBAC 角色（总制片 / 财务会计 / 合规审片员 / 只读评委）。"""
+    payload = _json_object()
+    try:
+        info = set_current_role(str(payload.get("role") or ""))
+    except ValueError as err:
+        raise ServiceValidationError(str(err), field="role") from err
+    return jsonify(ok=True, data={"current": info})
+
+
+@api_bp.get("/openapi.json")
+def api_openapi_spec():
+    """自省输出完整 OpenAPI 3.0 风格 REST API 契约清单。"""
+    return jsonify(build_openapi_catalog(current_app))
+
+
+@api_bp.post("/demo/reset")
+def api_demo_reset():
+    """受总制片 RBAC + 二次确认口令保护的一键沙盒数据复位接口。"""
+    payload = _json_object()
+    if str(payload.get("confirm") or "").strip().upper() != "RESET":
+        raise ServiceValidationError("二次确认口令错误，请提交 confirm='RESET' 执行沙盒复位", field="confirm")
+    role_info = get_current_role_info()
+    return jsonify(ok=True, data=reset_demo_database_safely(actor=role_info["label"]))
